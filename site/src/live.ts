@@ -19,9 +19,11 @@ interface Mine {
   sequence: number;
   /** What we have in the box: the tag of each ballot, and its answer. */
   votes: Record<string, number>;
+  /** Answers that still have to go in. They go in by themselves as soon as they can. */
+  choice?: number[];
 }
 
-type Step = "take" | "shut" | "pay" | "small" | "wait" | "late" | "vote" | "voted" | "closed";
+type Step = "take" | "shut" | "pay" | "small" | "wait" | "late" | "vote" | "voted" | "trouble" | "closed";
 
 const FINAL = 18;
 const [stage, beside] = [$("#stage"), $("#beside")];
@@ -33,6 +35,8 @@ let paid: server.PaidCard | undefined;
 /** The one block that everyone votes from, once the public explorer agrees with it. */
 let block: { votes: number; crowd: number } | undefined;
 let doubt = "";
+/** Why a vote didn't go in. */
+let trouble: { why: string; answers: number[] } | undefined;
 let changing = false;
 let busy = false;
 let shown = "";
@@ -122,8 +126,9 @@ function step(): Step {
   if (paid.micronoid < paper.micronoid_per_ballot) return "small";
   if (!block) return "wait";
   if (!block.votes) return "late";
+  if (trouble) return "trouble";
   const all = Object.keys(me.votes).length >= paper.questions.length * block.votes;
-  return all && !changing ? "voted" : "vote";
+  return all && !me.choice && !changing ? "voted" : "vote";
 }
 
 /** Looks at the server, then shows whatever has changed. */
@@ -164,10 +169,13 @@ function render() {
   if (key === shown || busy) return;
   const same = shown.split(",")[0] === now;
   shown = key;
-  const screens: Record<Step, (same: boolean) => void> = { take, shut, pay, small, wait: waiting, late, vote, voted, closed };
+  const screens: Record<Step, (same: boolean) => void> = { take, shut, pay, small, wait: waiting, late, vote, voted, trouble: failed, closed };
   screens[now](same);
-  // read out a new step, and not every passing minute
-  if (!same) $("#said").textContent = $("h2", beside).textContent;
+  if (same) return;
+  // Read out a new step, and not every passing minute. The title is for a tab left open in the background.
+  $("#said").textContent = $("h2", beside).textContent;
+  const titles: Partial<Record<Step, string>> = { wait: me?.choice ? "Vote ready" : "Choose now", vote: "Time to vote", voted: "Voted", trouble: "Vote not in yet", closed: "The box is open" };
+  document.title = `${titles[now] ?? paper.title}: Somebody`;
 }
 
 const again = () => ((shown = ""), render());
@@ -230,7 +238,8 @@ function loadCard() {
       if (saved.paper !== status.hash) throw new Error("That card belongs to another ballot.");
       if (!/^[0-9a-f]{64}$/.test(saved.seat)) throw new Error("That file isn’t a voter card.");
       const [card] = await work(saved.home, unhex(saved.seat));
-      me = { ...card, terms: String(saved.terms), sequence: Number(saved.sequence) || 0, votes: saved.votes ?? {} };
+      const chosen = paper.questions.every((q, i) => q.answers[saved.choice?.[i]] !== undefined);
+      me = { ...card, terms: String(saved.terms), sequence: Number(saved.sequence) || 0, votes: saved.votes ?? {}, ...(chosen && { choice: saved.choice }) };
       save();
       await look();
     } catch (error) {
@@ -301,14 +310,42 @@ function late() {
   stage.replaceChildren(bigDoor(true));
 }
 
-function waiting() {
-  const ready = paper.opens + FINAL;
+/** The sheet to vote on. */
+function ballot(note: string, done: (form: HTMLFormElement, answers: number[]) => void, press?: string) {
+  const votes = Math.min(10, Math.floor(paid!.micronoid / paper.micronoid_per_ballot));
+  const form = sheet([paper.title, votes > 1 ? `${votes} votes` : "One card, one vote"], paper.questions, note, done, { press, marked: me!.choice });
+  stage.replaceChildren(form);
+  return form;
+}
+
+function waiting(same: boolean) {
   const open = status.tip < paper.opens;
+  if (!me!.choice) {
+    say(
+      "You’re in. Now choose.",
+      doubt || "Mark your answer now, and this page posts it by itself once the doors have closed. You can change it until the vote ends.",
+      times(),
+      note("Want to hide it from us too? Then don’t choose here. Save your card, close this page, and open the card on another connection, like your phone’s."),
+      row(second("Save my card", saveCard)),
+    );
+    if (same) return;
+    const keep = (_: HTMLFormElement, answers: number[]) => {
+      me!.choice = answers;
+      save();
+      again();
+    };
+    ballot("It stays in this browser until then.", keep, "Fold it up");
+    return;
+  }
   say(
-    "You’re in.",
-    doubt || (open ? "Once the doors have closed, it’s time to vote. You can close this page and come back then." : `The doors have closed. You can vote ${when(ready)}, once their block is final.`),
+    "Your vote is ready.",
+    doubt ||
+      (open
+        ? "Leave this page open, and it goes in by itself once the doors have closed. If you close the page, open it again before the vote ends."
+        : `The doors have closed. It goes in by itself ${when(paper.opens + FINAL)}, once their block is final.`),
     times(),
-    row(button("Remind me", () => remind(ready + 2, "You can vote now")), second("Save my card", saveCard)),
+    row(button("Remind me", () => remind(paper.opens + FINAL + 2, "Open this page to send your vote")), second("Save my card", saveCard)),
+    row(quiet("Change my answer", () => (delete me!.choice, save(), again()))),
   );
   const everyone = make(`<div class="everyone"><p></p></div>`);
   const doors = crowd(Math.min(status.cards, 60));
@@ -320,19 +357,25 @@ function waiting() {
 
 function vote(same: boolean) {
   const { votes, crowd } = block!;
+  const few = crowd < paper.crowd;
+  const chosen = changing ? undefined : me!.choice;
+  const which = crowd === 1 ? "Yours is the only card, so this vote is no secret." : `You’re one of ${crowd} cards. Your vote proves it came from one of them, and doesn’t say which.`;
   say(
-    changing ? "Changed your mind?" : "Say what you really think.",
-    `You’re one of ${crowd} cards. Your vote proves it came from one of them, and doesn’t say which.${crowd < 10 ? " That’s a small crowd: if everyone agrees, everyone knows." : ""}`,
+    changing ? "Changed your mind?" : chosen && few ? "Post it anyway?" : "Say what you really think.",
+    which + (few && crowd > 1 ? " That’s a small crowd: if everyone agrees, everyone knows." : ""),
     ...(votes > 1 ? [note(`Your card holds ${noid(paid!.micronoid)}, so your answer counts ${votes} times.`)] : []),
     note("You don’t have to trust us either. If you took your card on this connection, save it and vote on another, like your phone’s. Then not even we could match the two."),
     row(quiet("Save my card", saveCard)),
   );
   if (same) return;
-  stage.replaceChildren(sheet([paper.title, votes > 1 ? `${votes} votes` : "One card, one vote"], paper.questions, `You can change your vote ${until(paper.closes)}.`, post));
+  const form = ballot(`You can change your vote ${until(paper.closes)}.`, post);
+  if (chosen && !few) post(form, chosen);
 }
 
 async function post(form: HTMLFormElement, answers: number[]) {
   busy = true;
+  // kept until the box has it, so that closing the page loses nothing
+  me!.choice = answers;
   const all = async () => {
     // Numbers start anywhere and rise by any amount, so a published ballot doesn't show whether it was changed.
     me!.sequence = (me!.sequence || random(2 ** 31)) + 1 + random(2 ** 20);
@@ -357,10 +400,14 @@ async function post(form: HTMLFormElement, answers: number[]) {
     }
   } catch (error) {
     busy = false;
-    say("Your vote didn’t go in.", (error as Error).message, row(button("Try again", () => ((changing = true), again()))));
-    stage.replaceChildren();
+    trouble = { why: (error as Error).message, answers };
+    again();
+    // nobody may be looking at this page, so it keeps trying by itself
+    if ((error as server.Trouble).passing) setTimeout(retry, Math.min(30000, status.seconds_per_block * 1000));
     return;
   }
+  delete me!.choice;
+  save();
   changing = false;
   big.classList.remove("proving");
   big.classList.add("shut");
@@ -369,6 +416,19 @@ async function post(form: HTMLFormElement, answers: number[]) {
   render();
   $("h2", beside).focus({ preventScroll: true });
   if (innerWidth <= 900) $("#booth").scrollIntoView();
+}
+
+function failed(same: boolean) {
+  say("Your vote didn’t go in.", trouble!.why, row(button("Try again", retry)));
+  if (!same) stage.replaceChildren(bigDoor(true));
+}
+
+function retry() {
+  if (!trouble || busy || status.tip > paper.closes) return;
+  const { answers } = trouble;
+  trouble = undefined;
+  me!.choice = answers;
+  post(ballot("", post), answers);
 }
 
 /** Puts ballots in the box. False if it holds a newer one, which our card must have sent from another device. */

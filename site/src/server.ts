@@ -19,6 +19,8 @@ export interface PaperText {
   title: string;
   questions: { ask: string; answers: string[] }[];
   micronoid_per_ballot: number;
+  /** With fewer cards than this, ask before posting a vote that was chosen earlier. */
+  crowd: number;
   /** The doors close here, and the box opens once this block is final. */
   opens: number;
   closes: number;
@@ -42,13 +44,17 @@ export interface Results {
   block: number;
 }
 
+/** `passing` trouble may be gone in a minute. */
+export type Trouble = Error & { passing: boolean; sequence?: number };
+const trouble = (why: string, passing: boolean, sequence?: number): Trouble => Object.assign(new Error(why), { passing, sequence });
+
 async function ask(path: string, init?: RequestInit) {
   const reply = await fetch(path, init).catch(() => {
-    throw new Error("We can’t reach the ballot box. Check your connection and try again.");
+    throw trouble("We can’t reach the ballot box. Check your connection.", true);
   });
   if (reply.ok) return reply;
   const said = await reply.json().catch(() => null);
-  throw Object.assign(new Error(said?.problem ?? "The ballot box didn’t answer. Please try again in a moment."), { sequence: said?.sequence });
+  throw trouble(said?.problem ?? "The ballot box didn’t answer.", reply.status === 429 || reply.status >= 500, said?.sequence);
 }
 
 const json = async <T>(path: string): Promise<T> => (await ask(path)).json();
@@ -65,7 +71,7 @@ export const ballot = (tag: string) => bytes(`/api/ballots/${tag}`);
 export const cast = (ballot: Uint8Array): Promise<number | undefined> =>
   ask("/api/ballots", { method: "POST", body: ballot as BodyInit }).then(
     () => undefined,
-    (error) => {
+    (error: Trouble) => {
       if (error.sequence === undefined) throw error;
       return error.sequence;
     },

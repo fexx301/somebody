@@ -1,4 +1,5 @@
-// Five people and a whole ballot on a pretend chain, each in their own Chrome, against the real server.
+// Five people, ten pretend ones and a whole ballot on a pretend chain, each person in their own Chrome, against
+// the real server. At the same time, in another hall, somebody votes alone.
 // node check-live.mjs [folder for screenshots] [width] [height]. Needs `cargo build --release -p somebody`.
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -7,10 +8,13 @@ import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 
 const [shots, width = 1440, height = 900] = process.argv.slice(2);
-const server = spawn("../target/release/somebody", ["rehearse", "--site", "dist", "--listen", "127.0.0.1:0", "--seconds-per-block", "0.4"]);
 const problems = [];
-server.stderr.on("data", (d) => problems.push(`server: ${d}`));
-const url = await new Promise((done) => server.stdout.once("data", (d) => done(String(d).trim())));
+async function hall(voters) {
+  const server = spawn("../target/release/somebody", ["rehearse", "--site", "dist", "--listen", "127.0.0.1:0", "--seconds-per-block", "0.4", "--voters", voters]);
+  server.stderr.on("data", (d) => problems.push(`server: ${d}`));
+  return { server, url: await new Promise((done) => server.stdout.once("data", (d) => done(String(d).trim()))) };
+}
+const [{ server, url }, empty] = await Promise.all([hall("10"), hall("0")]);
 const downloads = mkdtempSync(join(tmpdir(), "somebody-check-"));
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -20,7 +24,7 @@ const expect = (what, ok) => ok || problems.push(what);
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 let n = 0;
 
-async function person(name) {
+async function person(name, url) {
   const context = await browser.createBrowserContext({ downloadBehavior: { policy: "allow", downloadPath: downloads } });
   const page = await context.newPage();
   const phone = Number(width) < 700;
@@ -39,13 +43,33 @@ async function person(name) {
   const shot = async (what) => shots && (await page.screenshot({ path: `${shots}/live-${width}-${String(n++).padStart(2, "0")}-${what}.png` }));
   const text = () => page.$eval("#beside", (e) => e.textContent);
   const visit = (path = "/ballot/") => page.goto(url + path, { waitUntil: "networkidle0" });
-  const choose = async (answer) => {
+  const choose = async (answer, button = "Fold and post") => {
     await page.click(`.paper label:nth-of-type(${answer})`);
-    await press("Fold and post");
+    await press(button);
   };
   const mine = () => page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => /^somebody \w+$/.test(k))[1]));
   const pay = (micronoid) => mine().then(({ address }) => fetch(`${url}/api/pretend`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address, micronoid }) }));
   return { page, until, press, shot, text, visit, choose, mine, pay, sent };
+}
+
+/** In an empty hall, a vote chosen early must not go in by itself. */
+async function lonely() {
+  const zoe = await person("Zoe", empty.url);
+  await zoe.visit();
+  await zoe.page.type("#home", homes[0]);
+  await zoe.press("Make my card");
+  await zoe.until("Send 10 NOID");
+  await zoe.press("Pay with pretend coins");
+  await zoe.until("You’re in. Now choose.");
+  await zoe.choose(2, "Fold it up");
+  await zoe.until("Your vote is ready.");
+  await zoe.until("Post it anyway?");
+  await pause(1500);
+  await zoe.until("Post it anyway?");
+  expect("she is told that it is no secret", (await zoe.text()).includes("Yours is the only card"));
+  expect("her box is still marked", await zoe.page.$eval(".paper label:nth-of-type(2) input", (e) => e.checked));
+  await zoe.press("Fold and post");
+  await zoe.until("Somebody voted.");
 }
 
 // real addresses that nobody holds the secret of
@@ -55,7 +79,8 @@ const homes = [
   "o19g8mt3egmmpu2r58k2uyetwm9kxslwk4wux0qze0klamrsgpm2rqqncept",
 ];
 try {
-  const [ada, ben, cy, dee, eve, phone] = await Promise.all(["Ada", "Ben", "Cy", "Dee", "Eve", "Ada's phone"].map(person));
+  const [ada, ben, cy, dee, eve, phone] = await Promise.all(["Ada", "Ben", "Cy", "Dee", "Eve", "Ada's phone"].map((name) => person(name, url)));
+  const alone = lonely();
   const early = [ada, ben, cy, dee];
   await Promise.all(early.map((p) => p.visit()));
   await ada.until("What should");
@@ -75,11 +100,25 @@ try {
   await ada.press("Check it in the official wallet");
   // Cy pays for two votes and a half, Dee doesn't pay yet
   await Promise.all([ada.press("Pay with pretend coins"), ben.press("Pay with pretend coins"), cy.pay(25_000_000)]);
-  await Promise.all([ada, ben, cy].map((p) => p.until("You’re in.")));
+  await Promise.all([ada, ben, cy].map((p) => p.until("You’re in. Now choose.")));
   await ada.press("Save my card");
+  await ada.shot("choose");
+  // Ada chooses and changes her mind, Ben chooses and closes the page, Cy chooses and will lose the connection
+  await ada.choose(2, "Fold it up");
+  await ada.until("Your vote is ready.");
   await ada.press("Remind me");
   await pause(600);
-  await ada.shot("wait");
+  await ada.shot("ready");
+  await ada.press("Change my answer");
+  await ada.until("You’re in. Now choose.");
+  await Promise.all([ada, ben, cy].map((p, i) => p.choose([1, 1, 3][i], "Fold it up").then(() => p.until("Your vote is ready."))));
+  await ben.page.goto("about:blank");
+  let posts = 0;
+  const cut = (r) => (r.url().endsWith("/api/ballots") && ++posts === 2 ? r.abort() : r.continue());
+  // and she has gone to another tab, where animations stand still
+  await cy.page.evaluate(() => Object.defineProperty(document, "hidden", { value: true }));
+  await cy.page.setRequestInterception(true);
+  cy.page.on("request", cut);
   const saved = (name) => JSON.parse(readFileSync(join(downloads, name), "utf8"));
   expect("the return slip is one that the official wallet opens", saved("return-slip.json").format === "parano1d-contract" && saved("return-slip.json").opening_hex.length > 200);
   expect("the saved card is Ada’s", saved("my-voter-card.json").seat === (await ada.mine()).seat);
@@ -96,54 +135,41 @@ try {
   await eve.until("The doors have closed.");
   await eve.shot("shut");
 
-  // closing the page loses nothing
-  await ada.page.reload({ waitUntil: "networkidle0" });
-  await Promise.all([ada, ben, cy].map((p) => p.until("Say what you really think.")));
+  // Nobody touches Ada’s page or Cy’s. Both votes go in by themselves, Cy’s after the connection dropped halfway.
+  await Promise.all([ada, cy].map((p) => p.until("Somebody voted.")));
+  expect("the connection did drop", posts === 4);
+  cy.page.off("request", cut);
+  await cy.page.setRequestInterception(false);
+  expect("Cy has two votes", Object.values((await cy.mine()).votes).join() === "2,2");
+  expect("the crowd is the cards that can vote, and not Dee’s", (await ada.text()).includes("It was one of 13 cards."));
   await dee.until("Your card came too late.");
-  expect("the crowd is the cards that can vote, and not Dee’s", (await ada.text()).includes("You’re one of 3 cards."));
-  expect("Cy has two votes", (await cy.text()).includes("counts 2 times"));
-  await pause(400);
-  await ada.shot("vote");
+  await pause(1400);
+  await ada.shot("voted");
 
   await Promise.all([
     (async () => {
-      // Ada votes, then opens her saved card on another device and votes again
-      await ada.choose(1);
-      await ada.until("Somebody voted.");
+      // Ada opens her saved card on another device and votes again. It was saved before she chose.
       await phone.visit();
       await phone.until("The doors have closed.");
       const [chooser] = await Promise.all([phone.page.waitForFileChooser(), phone.press("I already have a card")]);
       await chooser.accept([join(downloads, "my-voter-card.json")]);
       await phone.until("Say what you really think.");
+      await pause(400);
+      await phone.shot("vote");
       await phone.choose(4);
       await phone.until("Somebody voted.");
     })(),
     (async () => {
-      await ben.choose(1);
+      // opening the page again is enough for Ben’s vote to go in; then he changes it
+      await ben.visit();
       await ben.until("Somebody voted.");
       await ben.press("Change my vote");
       await ben.until("Changed your mind?");
       await ben.choose(2);
       await ben.until("Somebody voted.");
     })(),
-    (async () => {
-      // the connection drops between Cy's two ballots
-      let posts = 0;
-      const cut = (r) => (r.url().endsWith("/api/ballots") && ++posts === 2 ? r.abort() : r.continue());
-      await cy.page.setRequestInterception(true);
-      cy.page.on("request", cut);
-      await cy.choose(1);
-      await cy.until("Your vote didn’t go in.");
-      cy.page.off("request", cut);
-      await cy.page.setRequestInterception(false);
-      await cy.page.reload({ waitUntil: "networkidle0" });
-      await cy.until("Say what you really think.");
-      await cy.choose(3);
-      await cy.until("Somebody voted.");
-    })(),
+    alone,
   ]);
-  await pause(1400);
-  await ada.shot("voted");
   const numbers = await Promise.all([ada, ben, cy].map(async (p) => (await p.mine()).sequence));
   expect(`ballot numbers say nothing: ${numbers}`, numbers.every((x) => x > 1000) && new Set(numbers).size === 3);
 
@@ -159,7 +185,7 @@ try {
   await ben.shot("count");
   for (const p of all) {
     const totals = await p.page.$$eval("#tallies output", (every) => every.map((o) => Number(o.value)));
-    expect(`the count is 0, 1, 2, 1 and not ${totals}`, String(totals) === "0,1,2,1");
+    expect(`the count is 3, 4, 4, 3 and not ${totals}`, String(totals) === "3,4,4,3");
   }
   const verdict = (p) => p.page.$eval("#count-status", (e) => e.textContent);
   const marked = async (p) => (await p.page.$$("#tallies .mine")).length;
@@ -188,7 +214,7 @@ try {
     expect("only the products of data cells are zero", places.length - shown.length === 1024 - 176);
     expect("no number turns up twice", shown.every((n) => !known.has(n) && known.add(n)));
   }
-  expect("enough numbers to mean something", known.size > 60000);
+  expect("enough numbers to mean something", known.size > 200000);
 
   // what left each browser
   for (const p of [ada, ben, cy, dee]) {
@@ -207,6 +233,7 @@ try {
 } finally {
   await browser.close();
   server.kill();
+  empty.server.kill();
   rmSync(downloads, { recursive: true });
 }
 console.log(problems.length ? `PROBLEMS\n${problems.join("\n")}` : "everything works");

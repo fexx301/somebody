@@ -6,15 +6,22 @@ export interface Question {
   answers: string[];
 }
 
-/** A ballot paper. `done` gets one answer for each question. */
-export function paper(head: [string, string], questions: Question[], note: string, done: (form: HTMLFormElement, answers: number[]) => void) {
+/** A ballot paper, perhaps with boxes already `marked`. `done` gets one answer for each question. */
+export function paper(
+  head: [string, string],
+  questions: Question[],
+  note: string,
+  done: (form: HTMLFormElement, answers: number[]) => void,
+  { press = "Fold and post", marked = [] as number[] } = {},
+) {
   const form = make<HTMLFormElement>(`
     <form class="paper" novalidate>
       <header><span></span><span></span></header>
-      <footer><p></p><button class="button ink">Fold and post</button></footer>
+      <footer><p></p><button class="button ink"></button></footer>
     </form>`);
   form.querySelectorAll("header span").forEach((span, i) => (span.textContent = head[i]));
   form.querySelector("footer p")!.textContent = note;
+  form.querySelector("footer button")!.textContent = press;
   const sets = questions.map((question, q) => {
     const set = make(`<fieldset><legend></legend><p class="how">Mark one box.</p></fieldset>`);
     set.querySelector("legend")!.textContent = question.ask;
@@ -24,6 +31,7 @@ export function paper(head: [string, string], questions: Question[], note: strin
           <span class="box"><svg viewBox="0 0 48 48"><path d="M10 11c9 8 17 16 28 25"/><path d="M37 9C27 18 19 27 11 38"/></svg></span>
           <span></span></label>`);
       label.lastElementChild!.textContent = answer;
+      label.querySelector("input")!.checked = marked[q] === i;
       set.append(label);
     });
     return set;
@@ -34,14 +42,14 @@ export function paper(head: [string, string], questions: Question[], note: strin
   });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    const marked = new FormData(form);
-    const blank = sets.find((_, q) => !marked.has(`q${q}`));
+    const boxes = new FormData(form);
+    const blank = sets.find((_, q) => !boxes.has(`q${q}`));
     if (blank) {
       blank.querySelector(".how")!.textContent = "Mark one box first.";
       blank.querySelector("input")!.focus();
       return;
     }
-    done(form, sets.map((_, q) => Number(marked.get(`q${q}`))));
+    done(form, sets.map((_, q) => Number(boxes.get(`q${q}`))));
   });
   return form;
 }
@@ -53,6 +61,9 @@ export const bigDoor = (shut = false) =>
       <path class="pillar right" d="M273 51h81a81 81 0 0 1 81 81v401a81 81 0 0 1-81 81h-81z"/>
       <path class="slit" d="M199 133h36v348h-36z"/>
     </svg>`);
+
+/** Animations stop when a tab is put in the background. The vote inside must not. */
+const played = (animation: Animation) => Promise.race([animation.finished, wait(2000)]);
 
 /** Folds the sheet in three, squeezes it into a strip of light, and lets the door close around it. */
 export async function fold(form: HTMLFormElement, stage: HTMLElement, big: SVGSVGElement) {
@@ -80,14 +91,15 @@ export async function fold(form: HTMLFormElement, stage: HTMLElement, big: SVGSV
   folding.append(panels[1], panels[2], panels[0]);
   stage.replaceChildren(folding);
 
-  if (calm.matches) {
+  // animations stand still in a tab that nobody is looking at
+  if (calm.matches || document.hidden) {
     stage.replaceChildren(big);
     big.classList.remove("away");
     return;
   }
   const swing = { duration: 620, easing: "cubic-bezier(.7,0,.25,1)", fill: "forwards" } as const;
   panels[2].animate({ transform: ["rotateY(0)", "rotateY(-179.9deg)"] }, { ...swing, delay: 120 });
-  await panels[0].animate({ transform: ["rotateY(0)", "rotateY(180deg)"] }, { ...swing, delay: 470 }).finished;
+  await played(panels[0].animate({ transform: ["rotateY(0)", "rotateY(180deg)"] }, { ...swing, delay: 470 }));
 
   const strip = make(`<div class="strip"></div>`);
   strip.style.width = `${width / 3}px`;
@@ -95,13 +107,15 @@ export async function fold(form: HTMLFormElement, stage: HTMLElement, big: SVGSV
   stage.replaceChildren(big, strip);
   const size = big.getBoundingClientRect();
   const slit = { width: `${(size.width * 36) / 435}px`, height: `${(size.height * 348) / 614}px` };
-  await strip.animate(
-    [
-      { width: `${width / 3}px`, height: `${height}px`, background: "#e2d8c6" },
-      { ...slit, background: "#e65c2d" },
-    ],
-    { duration: 560, easing: "cubic-bezier(.8,0,.2,1)", fill: "forwards" },
-  ).finished;
+  await played(
+    strip.animate(
+      [
+        { width: `${width / 3}px`, height: `${height}px`, background: "#e2d8c6" },
+        { ...slit, background: "#e65c2d" },
+      ],
+      { duration: 560, easing: "cubic-bezier(.8,0,.2,1)", fill: "forwards" },
+    ),
+  );
   big.classList.remove("away");
   big.classList.add("proving");
   await wait(900);
