@@ -7,7 +7,7 @@
 use somebody_proof::{
     card_address,
     state::{tree, Cards, Entry},
-    Ballot, Card, Choice, Coin, Error, Paper,
+    Ballot, Card, Choice, Coin, Error, Paper, MAX_BALLOTS,
 };
 use std::{cell::RefCell, collections::BTreeSet};
 
@@ -217,31 +217,35 @@ pub extern "C" fn take_card() -> i32 {
     }))
 }
 
-/// How many of the listed cards can vote in this block. Each is worked out from its seat and return address and
-/// checked against the State root, so that a server can't show a crowd that isn't there.
-fn crowd(paper: &Paper, cards: &Cards, list: &[u8]) -> u64 {
+/// How many of the listed cards can vote in this block, and how many votes they have. Each card is worked out
+/// from its seat and return address and checked against the State root, so that a server can't show a crowd
+/// that isn't there.
+fn crowd(paper: &Paper, cards: &Cards, list: &[u8]) -> (u64, u64) {
     let one = |line: &[u8]| {
         let (seat, home) = line.split_at_checked(line.iter().position(|b| *b == b' ')?)?;
         Some(card_address(paper, &read(seat)?, &read(home)?))
     };
     let listed: BTreeSet<[u8; 32]> = list.split(|b| *b == b'\n').filter_map(one).collect();
-    listed.iter().filter(|card| cards.find(card).is_some_and(|coin| coin.amount >= paper.unit)).count() as u64
+    let votes = listed.iter().filter_map(|card| Some((cards.find(card)?.amount / paper.unit).min(MAX_BALLOTS as u64)));
+    votes.filter(|n| *n > 0).fold((0, 0), |(cards, votes), n| (cards + 1, votes + n))
 }
 
 /// Looks for our card in the file that every voter downloads, without telling anyone which one it is. The
 /// buffer holds the file, then the public list: a line with seat and return address for each card. Leaves the
-/// block number, its hash, the State root, the amount on our card (0 if it isn't there) and the crowd.
+/// block number, its hash, the State root, the amount on our card (0 if it isn't there, or if we have none), how
+/// many cards can vote, and their votes.
 #[no_mangle]
 pub extern "C" fn find_card(file: usize) -> i32 {
     said(BUFFER.with_borrow(|b| {
         let (file, list) = b.split_at_checked(file).ok_or("The list of cards is damaged.")?;
         let cards = Cards::from_bytes(file).ok_or("The list of cards is damaged.")?;
         LIVE.with_borrow_mut(|live| {
-            let (paper, card) = live.paper.zip(live.card.as_ref()).ok_or("There is no card yet.")?;
-            live.coin = cards.find(&card.address(&paper)).map(|coin| (coin, cards.root));
+            let paper = live.paper.ok_or("There is no ballot paper.")?;
+            live.coin = live.card.as_ref().and_then(|card| cards.find(&card.address(&paper))).map(|coin| (coin, cards.root));
             let amount = live.coin.as_ref().map_or(0, |(coin, _)| coin.amount).to_le_bytes();
-            let crowd = crowd(&paper, &cards, list).to_le_bytes();
-            Ok([&cards.height.to_le_bytes()[..], &cards.block, &cards.root, &amount, &crowd].concat())
+            let (crowd, votes) = crowd(&paper, &cards, list);
+            let counts = [amount, crowd.to_le_bytes(), votes.to_le_bytes()].concat();
+            Ok([&cards.height.to_le_bytes()[..], &cards.block, &cards.root, &counts].concat())
         })
     }))
 }
@@ -334,16 +338,16 @@ mod tests {
             let (root, _) = tree(entries, &[]);
             let file = Cards::of(449_010, [2; 32], root, entries, places).unwrap().to_bytes();
             give(&[&file, list.as_bytes()]);
-            assert_eq!(find_card(file.len()), 88);
+            assert_eq!(find_card(file.len()), 96);
             assert_eq!((number(0), &text()[40..72]), (449_010, &root[..]));
-            ((number(72), number(80)), root)
+            ((number(72), number(80), number(88)), root)
         };
-        assert_eq!(look(&entries, &[5, 6]).0, (0, 1));
+        assert_eq!(look(&entries, &[5, 6]).0, (0, 1, 2));
         assert!(vote(0, 0, 1, 1) < 0, "our card isn't in this block");
         entries.insert(77, coin(10 * NOID, 99, card.address(&paper)));
         // coins that are in the block but aren't cards of this ballot don't make the crowd look bigger
         let (found, root) = look(&entries, &[5, 6, 77, 1_000, 2_000]);
-        assert_eq!(found, (10 * NOID, 2));
+        assert_eq!(found, (10 * NOID, 2, 3));
         give(&[b"short"]);
         assert!(find_card(9) < 0);
 
