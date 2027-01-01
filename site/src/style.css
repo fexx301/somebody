@@ -1244,6 +1244,10 @@ h1.lit {
   line-height: 1.4;
 }
 
+.try {
+  margin-top: clamp(40px, 7vh, 72px);
+}
+
 .limits {
   padding: clamp(80px, 13vh, 150px) var(--edge);
 }
@@ -1680,6 +1684,10 @@ body:has(.pretend:not([hidden])) {
 
 .slip input::placeholder {
   color: #17150f66;
+}
+
+.slip .text-button {
+  margin-top: 14px;
 }
 
 .wrong {

@@ -49,6 +49,9 @@ export interface Results {
 export type Trouble = Error & { passing: boolean; sequence?: number };
 const trouble = (why: string, passing: boolean, sequence?: number): Trouble => Object.assign(new Error(why), { passing, sequence });
 
+/** Where this page's ballot lives. Several can share a site: "" is the site's own, "/try/2" the second rehearsal. */
+export const place = location.pathname.replace(/\/(ballot\/)?[^/]*$/, "");
+
 async function ask(path: string, init?: RequestInit) {
   const reply = await fetch(path, init).catch(() => {
     throw trouble("We can’t reach the ballot box. Check your connection.", true);
@@ -64,14 +67,14 @@ const bytes = async (path: string) => new Uint8Array(await (await ask(path)).arr
 const post = (path: string, body: object) =>
   ask(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-export const status = () => json<Status>("/api/ballot");
-export const cards = () => json<PaidCard[]>("/api/cards");
-export const file = () => bytes("/api/file");
-export const results = () => json<Results>("/api/results");
-export const ballot = (tag: string) => bytes(`/api/ballots/${tag}`);
+export const status = (where = place) => json<Status>(`${where}/api/ballot`);
+export const cards = () => json<PaidCard[]>(`${place}/api/cards`);
+export const file = () => bytes(`${place}/api/file`);
+export const results = () => json<Results>(`${place}/api/results`);
+export const ballot = (tag: string) => bytes(`${place}/api/ballots/${tag}`);
 /** Puts a ballot in the box. If the box already has one that is as new, returns that one's sequence number. */
 export const cast = (ballot: Uint8Array): Promise<number | undefined> =>
-  ask("/api/ballots", { method: "POST", body: ballot as BodyInit }).then(
+  ask(`${place}/api/ballots`, { method: "POST", body: ballot as BodyInit }).then(
     () => undefined,
     (error: Trouble) => {
       if (error.sequence === undefined) throw error;
@@ -79,12 +82,12 @@ export const cast = (ballot: Uint8Array): Promise<number | undefined> =>
     },
   );
 export const register = async (home: string, seat: string): Promise<{ address: string; terms: string }> =>
-  (await post("/api/cards", { home, seat })).json();
-export const pretendToPay = (address: string, micronoid: number) => post("/api/pretend", { address, micronoid });
+  (await post(`${place}/api/cards`, { home, seat })).json();
+export const pretendToPay = (address: string, micronoid: number) => post(`${place}/api/pretend`, { address, micronoid });
 
 /** Where a public block explorer describes a block. Only a rehearsal may use the server's own. */
 export const explained = (paper: PaperText, height: number) =>
-  `${paper.pretend === true ? "/api/pretend" : "https://api.noidium.com"}/v1/blocks/${height}`;
+  `${paper.pretend === true ? `${place}/api/pretend` : "https://api.noidium.com"}/v1/blocks/${height}`;
 
 /** What it says, so that nobody has to take our word for a block. */
 export async function explorer(paper: PaperText, height: number): Promise<{ hash: string; state_root: string }> {

@@ -30,6 +30,8 @@ interface Mine {
 type Step = "take" | "shut" | "pay" | "small" | "wait" | "out" | "vote" | "voted" | "trouble" | "closed";
 
 const FINAL = 18;
+/** An address that nobody holds the secret of, for visitors of a rehearsal who have no wallet. */
+const NOBODY = "o187v40cg2euxdttwn58eladux72x7sqd9gca6zeet9q2kktxkk3dqw794rc";
 /** Ballot numbers have 32 bits. */
 const LAST_NUMBER = 2 ** 32 - 1;
 const [stage, beside] = [$("#stage"), $("#beside")];
@@ -258,6 +260,10 @@ function take(same: boolean) {
     }
     press.disabled = false;
   });
+  if (paper.pretend) {
+    const lend = quiet("No wallet? Use a pretend address", () => ($<HTMLInputElement>("input", form).value = NOBODY));
+    $(".wrong", form).before(lend);
+  }
   stage.replaceChildren(form);
 }
 
@@ -541,7 +547,7 @@ function facts() {
       <div><dt>Votes cast</dt><dd></dd></div>
       <div><dt>The block they all voted from</dt><dd><a></a></dd></div>
       <div><dt>Cards sent home</dt><dd></dd></div>
-      <div><dt>The whole record</dt><dd><a href="/api/results">Votes</a> <a href="/api/cards">Cards</a> <a href="/api/ballot">Ballot paper</a></dd></div>
+      <div><dt>The whole record</dt><dd><a href="${server.place}/api/results">Votes</a> <a href="${server.place}/api/cards">Cards</a> <a href="${server.place}/api/ballot">Ballot paper</a></dd></div>
       <div><dt>Count it without this page</dt><dd><code></code></dd></div>
     </dl>`);
   const [could, cast, from, home, , command] = [...list.querySelectorAll("dd")];
@@ -691,4 +697,6 @@ async function begin() {
 
 enter();
 bar();
-begin().catch((error) => say("There’s no ballot open right now.", error.message, row(button("Try a practice vote", () => (location.href = "/#practice")))));
+begin().catch((error) =>
+  say("There’s no ballot open right now.", error.message, row(button("Try a practice vote", () => (location.href = "/#practice"))), row(quiet("Or try everything with pretend coins", () => (location.href = "/#coins")))),
+);

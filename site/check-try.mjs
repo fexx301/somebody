@@ -1,0 +1,96 @@
+// A visitor finds the halls with pretend coins from the front page and goes through everything, while another finds
+// the first hall busy. Then the hall ends by itself, so that it can be started again.
+// node check-try.mjs [folder for screenshots] [width] [height]. Needs `cargo build --release -p somebody`.
+import { spawn } from "node:child_process";
+import puppeteer from "puppeteer-core";
+import { preview } from "vite";
+
+const [shots, width = 1440, height = 900] = process.argv.slice(2);
+const problems = [];
+const expect = (what, ok) => ok || problems.push(what);
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+const hall = async () => {
+  const child = spawn("../target/release/somebody", ["rehearse", "--wait", "--seconds-per-block", "0.25", "--site", "dist", "--listen", "127.0.0.1:0"]);
+  child.stderr.on("data", (d) => problems.push(`hall: ${d}`));
+  const ended = new Promise((done) => child.on("exit", done));
+  return { child, ended, url: await new Promise((done) => child.stdout.once("data", (d) => done(String(d).trim()))) };
+};
+const halls = await Promise.all([hall(), hall()]);
+// as Caddy does on the server: each hall under a path of its own
+const proxy = Object.fromEntries(halls.map(({ url }, i) => [`/try/${i + 1}`, { target: url, rewrite: (path) => path.slice(6) }]));
+const site = await preview({ preview: { port: 0, proxy } });
+const url = site.resolvedUrls.local[0];
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
+let n = 0;
+
+async function visitor(name) {
+  const page = await (await browser.createBrowserContext()).newPage();
+  const phone = Number(width) < 700;
+  await page.setViewport({ width: Number(width), height: Number(height), deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, isMobile: phone });
+  page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
+  const until = (words, ms = 60000) =>
+    page.waitForFunction((w) => document.querySelector("#beside h2")?.textContent.startsWith(w), { timeout: ms }, words).catch(async () => {
+      throw new Error(`${name} waited for “${words}” but saw “${await page.$eval("#beside h2", (e) => e.textContent).catch(() => "nothing")}”`);
+    });
+  const press = (text) => page.locator(`::-p-xpath(//button[.="${text}"])`).setTimeout(8000).click();
+  const shot = async (what) => shots && (await page.screenshot({ path: `${shots}/try-${width}-${String(n++).padStart(2, "0")}-${what}.png` }));
+  const enter = async () => {
+    await page.goto(url, { waitUntil: "networkidle0" });
+    await page.waitForFunction(() => !document.documentElement.classList.contains("entering"));
+    await page.$eval("#try", (e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
+    await pause(400);
+    await shot("front");
+    await press("Try all of it with pretend coins");
+    await page.waitForNavigation({ waitUntil: "networkidle0" });
+    await until("Who ate the last biscuit?");
+  };
+  return { page, until, press, shot, enter };
+}
+
+try {
+  await pause(3000);
+  const ada = await visitor("Ada");
+  await ada.enter();
+  expect("Ada is in the first hall", new URL(ada.page.url()).pathname === "/try/1/ballot/");
+  expect("and is told that it is a rehearsal", await ada.page.$eval("#pretend", (e) => !e.hidden));
+  const crowd = await ada.page.$eval("#beside .note", (e) => e.textContent);
+  expect(`others are in already: ${crowd}`, crowd.startsWith("11 cards"));
+  // she takes her time, and the doors wait
+  await pause(4000);
+  await ada.press("No wallet? Use a pretend address");
+  await ada.shot("address");
+  await ada.press("Make my card");
+  await ada.until("Send 10 NOID");
+  await ada.press("Pay with pretend coins");
+  await ada.until("You’re in. Now choose.");
+  await ada.page.click(".paper label:nth-of-type(3)");
+  await ada.press("Fold it up");
+  await ada.until("Your vote is waiting.");
+  await pause(3000);
+
+  const ben = await visitor("Ben");
+  await ben.enter();
+  expect("the first hall is busy, so Ben is sent to the second", new URL(ben.page.url()).pathname === "/try/2/ballot/");
+
+  await ada.until("Somebody voted.");
+  await ada.shot("voted");
+  await ada.until("The box is open.");
+  await ada.press("See the count");
+  await ada.press("Count them yourself");
+  await ada.page.waitForFunction(() => document.querySelector("#count-title").textContent === "12 votes. You counted them.", { timeout: 20000 });
+  expect("her own vote is in there", (await ada.page.$eval("#count-status", (e) => e.textContent)).includes("yours is in there"));
+  await ada.page.waitForFunction(() => document.querySelector("#beside p").textContent === "Your coins are home.", { timeout: 30000 });
+  const links = await ada.page.$$eval("#facts a", (all) => all.map((a) => new URL(a.href).pathname));
+  expect(`the record links to her own hall: ${links}`, links.length === 4 && links.every((l) => l.startsWith("/try/1/api/")));
+} catch (error) {
+  problems.push(error.message);
+} finally {
+  await browser.close();
+}
+// five minutes at one block a second, which is quicker here
+if (!problems.length) expect("the hall ends by itself, without trouble", (await Promise.race([halls[0].ended, pause(1500).then(() => "still running")])) !== 1);
+halls.forEach(({ child }) => child.kill());
+await site.close();
+console.log(problems.length ? `PROBLEMS\n${problems.join("\n")}` : "everything works");
+process.exit(problems.length ? 1 : 0);
