@@ -94,7 +94,7 @@ fn open(paper: Paper, node: Arc<dyn Node>, folder: PathBuf) -> Result<Arc<Book>>
 fn serve(book: Arc<Book>, pretend: Option<Arc<Pretend>>, option: &dyn Fn(&str) -> Option<String>, send_home: bool) -> Result<()> {
     let watched = book.clone();
     // real blocks take about 30 seconds; pretend ones can be much quicker
-    let pause = Duration::from_millis(if pretend.is_some() { 20 } else { 1_000 });
+    let pause = pretend.as_ref().map_or(Duration::from_secs(1), |chain| chain.block() / 20);
     std::thread::spawn(move || {
         let mut last = String::new();
         loop {
@@ -174,7 +174,7 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>, wait: bool) -> Result<()> {
 }
 
 /// A hall goes at the pace of its visitors. Its chain stands still until somebody has paid, and again until everyone
-/// has voted, or for three minutes. After the end there are five minutes to look at the count.
+/// has voted, or for three minutes. After the end there are two minutes to look at the count.
 fn host(book: &Book, chain: &Pretend, block: Duration) {
     let Text { opens, ends, .. } = book.paper.text;
     let run = |blocks: u64, pause: Duration| {
@@ -194,7 +194,7 @@ fn host(book: &Book, chain: &Pretend, block: Duration) {
         std::thread::sleep(Duration::from_millis(100));
     }
     run(ends - opens - FINAL + 10, block);
-    std::thread::sleep(block * 300);
+    std::thread::sleep(block * 120);
 }
 
 /// Pretend voters, so that whoever rehearses isn't alone. They come in one by one, and vote like anyone else.

@@ -9,7 +9,7 @@ use somebody_proof::{
     state::{tree, Entry},
     Paper,
 };
-use std::{collections::BTreeMap, sync::Mutex};
+use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 
 pub struct Pretend(Mutex<World>);
 
@@ -64,6 +64,11 @@ impl Pretend {
     pub fn visit(&self, to: [u8; 32], amount: u64) {
         self.pay(to, amount);
         self.0.lock().unwrap().visited = true;
+    }
+
+    /// The time from one block to the next.
+    pub fn block(&self) -> Duration {
+        Duration::from_secs_f64(self.0.lock().unwrap().pace)
     }
 
     pub fn visited(&self) -> bool {
