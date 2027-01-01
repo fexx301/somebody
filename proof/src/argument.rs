@@ -93,11 +93,7 @@ impl<'a> Prover<'a> {
         code.push(random(CODE)?);
         let columns: Vec<Vec<F>> = (0..CODE).map(|j| code.iter().map(|row| row[j]).collect()).collect();
 
-        let mut tree = vec![columns.iter().map(|c| hash_column(c)).collect::<Vec<_>>()];
-        while tree[tree.len() - 1].len() > CAP {
-            let level = tree[tree.len() - 1].chunks(2).map(|pair| hash_pair(&pair[0], &pair[1])).collect();
-            tree.push(level);
-        }
+        let tree = hash_tree(&columns);
         Ok(Prover { circuit, fft, rows, masks, columns, tree })
     }
 
@@ -282,6 +278,15 @@ fn stream(seed: &Hash, label: &str, n: usize) -> Vec<F> {
     bytes.chunks_exact(16).map(|c| F::from_le_bytes(c.try_into().unwrap())).collect()
 }
 
+fn hash_tree(columns: &[Vec<F>]) -> Vec<Vec<Hash>> {
+    let mut tree = vec![columns.iter().map(|c| hash_column(c)).collect::<Vec<_>>()];
+    while tree[tree.len() - 1].len() > CAP {
+        let level = tree[tree.len() - 1].chunks(2).map(|pair| hash_pair(&pair[0], &pair[1])).collect();
+        tree.push(level);
+    }
+    tree
+}
+
 fn hash_column(values: &[F]) -> Hash {
     let mut h = blake3::Hasher::new_derive_key("somebody 2027-01 ballot proof v1: column");
     values.iter().for_each(|v| _ = h.update(&v.to_le_bytes()));
@@ -328,4 +333,131 @@ pub fn take<const N: usize>(from: &mut &[u8]) -> Option<[u8; N]> {
 
 fn elements(from: &mut &[u8], n: usize) -> Option<Vec<F>> {
     (0..n).map(|_| take(from).map(F::from_le_bytes)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{chain::Arith, circuit::Rule};
+
+    /// "I know two numbers whose product is `product`."
+    fn factors(a: F, b: F, product: F) -> Circuit {
+        let mut c = Circuit::default();
+        let (a, b) = (c.private(a), c.private(b));
+        let made = c.mul(&a, &b);
+        let difference = c.add(&made, &c.constant(product));
+        c.require_zero(Rule::Enough, difference);
+        fill(c)
+    }
+
+    fn honest() -> Circuit {
+        factors(5, 7, mul(5, 7))
+    }
+
+    /// Follows the protocol except where `change` bends it, before the points to open are known.
+    fn cheat(circuit: &Circuit, change: impl Fn(&mut Answers)) -> Result<(), &'static str> {
+        let prover = Prover::commit(circuit).unwrap();
+        let seed = first_seed(b"toy", prover.cap());
+        let mut answers = prover.answer(&seed);
+        change(&mut answers);
+        verify(&factors(0, 0, mul(5, 7)), b"toy", &prover.open(&seed, answers))
+    }
+
+    #[test]
+    fn every_check_is_needed() {
+        assert!(honest().holds());
+        assert_eq!(cheat(&honest(), |_| ()), Ok(()));
+        // each change below is invisible to all checks but one
+        assert_eq!(cheat(&honest(), |a| a.wiring[0] ^= 1), Err("the values do not follow the rules"));
+        assert_eq!(cheat(&honest(), |a| a.products[0] ^= 1), Err("a multiplication is wrong"));
+        assert_eq!(cheat(&honest(), |a| a.rows[3] ^= 1), Err("the rows are not polynomials"));
+        assert_eq!(cheat(&honest(), |a| a.products[DATA] ^= 1), Err("the multiplications do not match the commitment"));
+        let sum_unchanged = |a: &mut Answers| {
+            a.wiring[0] ^= 9;
+            a.wiring[1] ^= 9;
+        };
+        assert_eq!(cheat(&honest(), sum_unchanged), Err("the rules do not match the commitment"));
+    }
+
+    #[test]
+    fn false_statements_fail() {
+        // wrong factors, honest arithmetic
+        let wrong = factors(5, 8, mul(5, 7));
+        assert!(!wrong.holds());
+        assert_eq!(cheat(&wrong, |_| ()), Err("the values do not follow the rules"));
+        // right total, false multiplication, then the same with the evidence wiped from the answer
+        let mut lie = factors(5, 8, mul(5, 7));
+        lie.z[2] = mul(5, 7);
+        assert_eq!(cheat(&lie, |_| ()), Err("a multiplication is wrong"));
+        assert_eq!(cheat(&lie, |a| a.products[..DATA].fill(0)), Err("the multiplications do not match the commitment"));
+    }
+
+    #[test]
+    fn what_is_opened_must_be_what_was_committed() {
+        let circuit = honest();
+        let fresh = || prove(&circuit, b"toy").unwrap();
+        let refused = "an opened point was not committed to";
+        let mut p = fresh();
+        p.columns[7].values[3] ^= 1;
+        assert_eq!(verify(&circuit, b"toy", &p), Err(refused));
+        let mut p = fresh();
+        p.columns[7].path[2][0] ^= 1;
+        assert_eq!(verify(&circuit, b"toy", &p), Err(refused));
+        let mut p = fresh();
+        p.cap[9][0] ^= 1;
+        assert!(verify(&circuit, b"toy", &p).is_err());
+        assert!(verify(&circuit, b"another statement", &fresh()).is_err());
+        let mut p = fresh();
+        p.columns.pop();
+        assert_eq!(verify(&circuit, b"toy", &p), Err("the proof has the wrong shape"));
+    }
+
+    /// A prover who commits to something that is not a set of polynomials, at a tenth of the points.
+    #[test]
+    fn rows_must_be_polynomials_almost_everywhere() {
+        let circuit = honest();
+        let mut prover = Prover::commit(&circuit).unwrap();
+        prover.columns.iter_mut().step_by(10).for_each(|c| c[0] ^= 1);
+        prover.tree = hash_tree(&prover.columns);
+        let seed = first_seed(b"toy", prover.cap());
+        let answers = prover.answer(&seed);
+        assert_eq!(verify(&circuit, b"toy", &prover.open(&seed, answers)), Err("the rows are not polynomials"));
+    }
+
+    /// Why opening points gives nothing away: the random cells alone can produce any values at the opened
+    /// points, so those values are equally likely whatever the data is. That holds exactly when this matrix,
+    /// from random cells to opened points, has full rank.
+    #[test]
+    fn opened_points_say_nothing_about_the_data() {
+        let fft = Fft::new(CODE.trailing_zeros() as usize + 1);
+        let influence: Vec<Vec<F>> = (DATA..ROW)
+            .map(|cell| {
+                let mut row = vec![0; ROW];
+                row[cell] = 1;
+                spread(&fft, &row)
+            })
+            .collect();
+        let blank = || Answers { rows: vec![0; ROW], wiring: vec![0; 2 * ROW], products: vec![0; 2 * ROW] };
+        for seed in 0..3u8 {
+            let opened = points(&[seed; 32], &blank());
+            assert_eq!(opened.len(), OPENED);
+            let mut matrix: Vec<Vec<F>> = opened.iter().map(|j| influence.iter().map(|row| row[*j]).collect()).collect();
+            let mut rank = 0;
+            for column in 0..HIDING {
+                let Some(pivot) = (rank..OPENED).find(|r| matrix[*r][column] != 0) else { continue };
+                matrix.swap(rank, pivot);
+                let (top, below) = matrix.split_at_mut(rank + 1);
+                let scale = crate::field::invert(top[rank][column]);
+                for row in below {
+                    let by = mul(row[column], scale);
+                    row.iter_mut().zip(&top[rank]).for_each(|(a, b)| *a ^= mul(by, *b));
+                }
+                rank += 1;
+                if rank == OPENED {
+                    break;
+                }
+            }
+            assert_eq!(rank, OPENED);
+        }
+    }
 }

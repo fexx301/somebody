@@ -72,7 +72,7 @@ impl Circuit {
     }
 
     /// A hidden value with no rule of its own.
-    fn private(&mut self, value: F) -> Sum {
+    pub fn private(&mut self, value: F) -> Sum {
         self.gate(value, 1, [None, Some(self.constant(1))])
     }
 
@@ -85,7 +85,7 @@ impl Circuit {
         self.gate(value, value, [Some(me.clone()), Some(me)])
     }
 
-    fn require_zero(&mut self, rule: Rule, s: Sum) {
+    pub fn require_zero(&mut self, rule: Rule, s: Sum) {
         if on(rule) {
             self.zeros.push(s);
         }
