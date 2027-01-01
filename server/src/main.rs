@@ -10,6 +10,7 @@ use somebody::{
     web::{router, App},
     Problem, Result,
 };
+use somebody_proof::{state::Cards, Ballot, Card, Choice};
 use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
 
 const HELP: &str = "\
@@ -19,8 +20,8 @@ somebody: a secret ballot for NOID holders
       Runs a ballot next to a Parano1d node on this computer. With --send-home it also returns every card after
       the end, and the node's wallet must hold the published key.
 
-  somebody rehearse [--site DIR] [--listen ADDRESS] [--seconds-per-block N]
-      The same, on a pretend chain with pretend coins.
+  somebody rehearse [--site DIR] [--listen ADDRESS] [--seconds-per-block N] [--voters N]
+      The same, on a pretend chain with pretend coins and 11 pretend voters.
 
   somebody paper FILE
       Checks a ballot paper and prints its hash.
@@ -47,7 +48,8 @@ fn main() -> ExitCode {
         Some("serve") => (|| {
             let paper = Paper::read(&std::fs::read_to_string(need("--paper")?)?)?;
             let node = Arc::new(Official::new(&need("--node")?, &PathBuf::from(need("--node-data")?))?);
-            serve(paper, node, None, need("--folder")?.into(), &option, args.iter().any(|a| a == "--send-home"))
+            let book = open(paper, node, need("--folder")?.into())?;
+            serve(book, None, &option, args.iter().any(|a| a == "--send-home"))
         })(),
         Some("rehearse") => rehearse(&option),
         Some("paper") => first().and_then(|f| {
@@ -73,16 +75,12 @@ fn main() -> ExitCode {
     }
 }
 
-fn serve(
-    paper: Paper,
-    node: Arc<dyn Node>,
-    pretend: Option<Arc<Pretend>>,
-    folder: PathBuf,
-    option: &dyn Fn(&str) -> Option<String>,
-    send_home: bool,
-) -> Result<()> {
+fn open(paper: Paper, node: Arc<dyn Node>, folder: PathBuf) -> Result<Arc<Book>> {
     std::fs::create_dir_all(&folder)?;
-    let book = Arc::new(Book::open(paper, node, &folder.join("ballot.sqlite"))?);
+    Ok(Arc::new(Book::open(paper, node, &folder.join("ballot.sqlite"))?))
+}
+
+fn serve(book: Arc<Book>, pretend: Option<Arc<Pretend>>, option: &dyn Fn(&str) -> Option<String>, send_home: bool) -> Result<()> {
     let watched = book.clone();
     // real blocks take about 30 seconds; pretend ones can be much quicker
     let pause = Duration::from_millis(if pretend.is_some() { 20 } else { 1_000 });
@@ -115,6 +113,7 @@ fn serve(
 
 fn rehearse(option: &dyn Fn(&str) -> Option<String>) -> Result<()> {
     let pace: f64 = option("--seconds-per-block").unwrap_or("2".into()).parse()?;
+    let voters: u8 = option("--voters").unwrap_or("11".into()).parse()?;
     let start = 500_000;
     let text = Text {
         somebody: 1,
@@ -126,6 +125,7 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>) -> Result<()> {
                 .into(),
         }],
         micronoid_per_ballot: 10_000_000,
+        crowd: 10,
         opens: start + 40,
         closes: start + 120,
         ends: start + 130,
@@ -137,7 +137,35 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>) -> Result<()> {
         miner.mine(1);
     });
     let folder = std::env::temp_dir().join(format!("somebody-rehearsal-{}", std::process::id()));
-    serve(Paper::read(&serde_json::to_string(&text)?)?, chain.clone(), Some(chain), folder, option, true)
+    let book = open(Paper::read(&serde_json::to_string(&text)?)?, chain.clone(), folder)?;
+    let (hall, coins) = (book.clone(), chain.clone());
+    std::thread::spawn(move || company(&hall, &coins, voters, Duration::from_secs_f64(pace)));
+    serve(book, Some(chain), option, true)
+}
+
+/// Pretend voters, so that whoever rehearses isn't alone. They come in one by one, and vote like anyone else.
+fn company(book: &Book, chain: &Pretend, voters: u8, pace: Duration) -> Result<()> {
+    let terms = book.paper.terms;
+    let cards: Vec<Card> = (1..=voters).map(|n| Card { seat: [n; 32], home: [100 + n; 32] }).collect();
+    for card in &cards {
+        std::thread::sleep(pace * 2);
+        let (address, _) = book.register(&card.home, &card.public_seat())?;
+        chain.pay(address, terms.unit);
+    }
+    let file = loop {
+        match book.file() {
+            Some(file) => break Cards::from_bytes(&file.bytes).ok_or(Problem("The file of cards is damaged.".into()))?,
+            None => std::thread::sleep(pace),
+        }
+    };
+    for (i, card) in cards.iter().enumerate() {
+        let Some(coin) = file.find(&card.address(&terms)) else { continue };
+        for (question, q) in book.paper.text.questions.iter().enumerate() {
+            let choice = Choice { question: question as u16, answer: (i % q.answers.len()) as u16, sequence: 1 };
+            book.cast(&Ballot::cast(&terms, card, &coin, &file.root, 0, choice)?.to_bytes())?;
+        }
+    }
+    Ok(())
 }
 
 fn get<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {

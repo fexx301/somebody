@@ -29,6 +29,7 @@ impl Hall {
             title: "Rehearsal".into(),
             questions: vec![Question { ask: "What next?".into(), answers: vec!["This".into(), "That".into(), "Neither".into()] }],
             micronoid_per_ballot: 10 * NOID,
+            crowd: 10,
             opens: 1_020,
             closes: 1_060,
             ends: 1_070,

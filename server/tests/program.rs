@@ -28,7 +28,7 @@ impl Program {
         std::fs::create_dir_all(&site).unwrap();
         std::fs::write(site.join("index.html"), "<title>Somebody</title>").unwrap();
         let mut child = Command::new(PROGRAM)
-            .args(["rehearse", "--listen", "127.0.0.1:0", "--seconds-per-block", "0.1", "--site"])
+            .args(["rehearse", "--listen", "127.0.0.1:0", "--seconds-per-block", "0.1", "--voters", "0", "--site"])
             .arg(&site)
             .stdout(Stdio::piped())
             .spawn()

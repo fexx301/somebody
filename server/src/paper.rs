@@ -18,6 +18,8 @@ pub struct Text {
     pub title: String,
     pub questions: Vec<Question>,
     pub micronoid_per_ballot: u64,
+    /// With fewer cards than this, a voter's page asks again before it posts a vote that was chosen earlier.
+    pub crowd: u64,
     /// The doors close here: cards must be paid by this block. The box opens once it is final.
     pub opens: u64,
     /// The last block in which ballots are taken.
@@ -91,6 +93,7 @@ mod tests {
             title: "First ballot".into(),
             questions: vec![Question { ask: "What next?".into(), answers: vec!["This".into(), "That".into()] }],
             micronoid_per_ballot: 10_000_000,
+            crowd: 10,
             opens: 1_000,
             closes: 2_000,
             ends: 2_001,
