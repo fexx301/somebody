@@ -13,7 +13,7 @@ const expect = (what, ok) => ok || problems.push(what);
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const hall = async (port = 0) => {
-  const child = spawn("../target/release/somebody", ["rehearse", "--wait", "--seconds-per-block", "0.25", "--site", "dist", "--listen", `127.0.0.1:${port}`]);
+  const child = spawn("../target/release/somebody", ["rehearse", "--wait", "--voters", "9", "--seconds-per-block", "0.25", "--site", "dist", "--listen", `127.0.0.1:${port}`]);
   child.stderr.on("data", (d) => problems.push(`hall: ${d}`));
   const ended = new Promise((done) => child.on("exit", done));
   return { child, ended, url: await new Promise((done) => child.stdout.once("data", (d) => done(String(d).trim()))) };
@@ -61,7 +61,7 @@ try {
   expect(`Ada is in a hall: ${hers}`, running ? /^\/try\/\d\/$/.test(hers) : hers === "/try/1/");
   expect("and is told that it is a rehearsal", await ada.page.$eval("#pretend", (e) => !e.hidden));
   const crowd = await ada.page.$eval("#more .note", (e) => e.textContent);
-  expect(`others are in already: ${crowd}`, crowd.startsWith("11 cards"));
+  expect(`others are in already: ${crowd}`, crowd.startsWith("9 cards"));
   // she takes her time, and the doors wait
   await pause(4000);
   await ada.press("No wallet? Use a pretend address");
@@ -86,7 +86,7 @@ try {
   await ada.until("The box is open.");
   await ada.press("See the count");
   await ada.press("Count them yourself");
-  await ada.page.waitForFunction(() => document.querySelector("#count-title").textContent === "12 votes. You counted them.", { timeout: 20000 });
+  await ada.page.waitForFunction(() => document.querySelector("#count-title").textContent === "10 votes. You counted them.", { timeout: 20000 });
   expect("her own vote is in there", (await ada.page.$eval("#count-status", (e) => e.textContent)).includes("yours is in there"));
   await ada.page.waitForFunction(() => document.querySelector("#beside p").textContent === "Your coins are home.", { timeout: 30000 });
   const links = await ada.page.$$eval("#facts a", (all) => all.map((a) => new URL(a.href).pathname));
