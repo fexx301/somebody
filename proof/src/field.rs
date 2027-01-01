@@ -19,6 +19,7 @@ pub fn mul(a: F, b: F) -> F {
 
 /// The same product from ordinary multiplications. It has no branches and no tables, so its timing does not
 /// depend on secret values. Method: BearSSL's `ghash_ctmul64` by Thomas Pornin.
+#[cfg(any(test, target_arch = "wasm32"))]
 #[inline(always)]
 pub fn mul_portable(a: F, b: F) -> F {
     let (a0, a1, b0, b1) = (a as u64, (a >> 64) as u64, b as u64, (b >> 64) as u64);
@@ -30,6 +31,7 @@ pub fn mul_portable(a: F, b: F) -> F {
     low ^ high ^ high << 1 ^ high << 2 ^ high << 7
 }
 
+#[cfg(any(test, target_arch = "wasm32"))]
 #[inline(always)]
 fn carryless(x: u64, y: u64) -> u128 {
     let high = carryless_low(x.reverse_bits(), y.reverse_bits()).reverse_bits() >> 1;
@@ -37,6 +39,7 @@ fn carryless(x: u64, y: u64) -> u128 {
 }
 
 /// Low 64 bits of a carry-less product. Taking every fourth bit leaves gaps wide enough to hold the carries.
+#[cfg(any(test, target_arch = "wasm32"))]
 #[inline(always)]
 fn carryless_low(x: u64, y: u64) -> u64 {
     const M: [u64; 4] = [0x1111_1111_1111_1111, 0x2222_2222_2222_2222, 0x4444_4444_4444_4444, 0x8888_8888_8888_8888];

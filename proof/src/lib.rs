@@ -160,17 +160,7 @@ impl Ballot {
         if coin.root(&card.address(paper)) != *root {
             return Err(Error::CardNotFound);
         }
-        let bit = |n: u128, i: usize| (n >> i & 1) as F;
-        let witness = Witness {
-            secret: split(&card.seat),
-            home: split(&card.home),
-            nth: std::array::from_fn(|i| bit(nth as u128, i)),
-            coin: std::array::from_fn(|i| bit(coin.number(), i)),
-            right: std::array::from_fn(|i| bit(coin.place as u128, i)),
-            siblings: coin.path.each_ref().map(split),
-            #[cfg(test)]
-            stolen_seat: [0; 2],
-        };
+        let witness = witness(card, coin, nth);
         let chain = Chain::new();
         let context = context(paper, choice.question);
         let tag = join(chain.tag(&mut Plain, &witness.secret, &context, &number(nth as u128)));
@@ -223,6 +213,20 @@ impl Ballot {
             Some(Ballot { root, tag, choice: Choice { question, answer, sequence }, proof: Proof::read(from)? })
         };
         read().ok_or(Error::NotABallot)
+    }
+}
+
+fn witness(card: &Card, coin: &Coin, nth: u8) -> Witness {
+    let bit = |n: u128, i: usize| (n >> i & 1) as F;
+    Witness {
+        secret: split(&card.seat),
+        home: split(&card.home),
+        nth: std::array::from_fn(|i| bit(nth as u128, i)),
+        coin: std::array::from_fn(|i| bit(coin.number(), i)),
+        right: std::array::from_fn(|i| bit(coin.place as u128, i)),
+        siblings: coin.path.each_ref().map(split),
+        #[cfg(test)]
+        stolen_seat: [0; 2],
     }
 }
 
