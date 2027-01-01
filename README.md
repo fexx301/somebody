@@ -1,95 +1,72 @@
+<p align="center"><img src="site/public/card.png" width="840" alt="A row of identical doors. Light falls out of one of them. Somebody voted. Nobody knows who."></p>
+
 # Somebody
 
-**Somebody voted. Nobody knows who.**
+A secret ballot for people who hold NOID on [Parano1d](https://parano1d.org). Lock coins, vote, and get them back. Anyone can check the count, and nobody can see which vote is yours.
 
-A secret ballot for NOID holders on [Parano1d](https://parano1d.org). Lock coins in a voter card, vote, and get them back. Anyone can recount the result, and the published votes don't show who chose what.
+**[Try all of it in about a minute](https://somebodyvoted.duckdns.org)**, with pretend coins and without a wallet. [How the proof works](docs/PROOF.md). [Run your own ballot](docs/RUN.md).
 
-Built for the BEYONDQUANTUM hackathon, January 1-14, 2027. Work in progress.
+## Why
 
-## What existed before January 1
+When people vote with their coins, everyone can see which wallet chose what, and how much it holds. So people copy the big wallets, or stay quiet.
 
-Only the experiments in [`december/`](december/README.md). There was no product, website or public repository. Everything outside that folder is built from January 1.
+Here your coins show that you may vote, and your vote travels alone. Nothing joins the two.
 
-## What is here
+```mermaid
+flowchart LR
+  W([Your wallet]) -- "10 NOID" --> C["Voter card<br/>a Parano1d contract"]
+  C -- "after the vote" --> H([Home again])
+  C -. "proof: one of these cards is mine" .-> V["Your vote"]
+  V --> B["Ballot box"] --> R["A count that anyone can check"]
+```
 
-| Folder | What it does |
+<p align="center"><img src="docs/steps.png" alt="Five phone screens: take a card, choose, the paper folds, Somebody voted, and the count."></p>
+
+1. **Take a card.** Your browser makes a secret seat and works out an address for it. You send NOID there, as an ordinary payment.
+2. **The doors close** at a block that the ballot paper names. Whoever is in by then can vote, and nobody else.
+3. **Vote.** Your browser proves that one of the cards in that block is yours, and doesn't say which. You can change your vote until the box closes.
+4. **The box opens.** Every ballot is published, and anyone can count them.
+5. **The coins go home,** each to the address inside its card. They can't go anywhere else.
+
+Everyone votes from the same block, so a published ballot doesn't even show when it was made.
+
+## Why it only works on Parano1d
+
+| A secret ballot needs | Parano1d gives it | Without that |
+|---|---|---|
+| Coins that stay locked for the vote, and that nobody can take | A card is a contract. It lets its coin go only home, and only after the end | We would have to hold people's coins |
+| A card that you can prove is yours without pointing at it | An address is the hash of its contract's terms, so a proof can work it out in secret | Showing that you may vote would show who you are |
+| One list of voters that nobody can bend | Every coin is in one tree, and its root is in each block header | You would have to believe our list |
+| A count that needs no trust | Final block headers that any node or explorer can show | The result would be our word |
+
+The proof speaks Parano1d's own language: the hashes inside it are the chain's, checked against the chain's own code.
+
+## See for yourself
+
+| You have | Do this |
 |---|---|
-| [`proof/`](proof/src) | Makes and checks ballots. [How it works](docs/PROOF.md) |
-| [`paper/`](paper/src/lib.rs) | The ballot paper and its rules, the same for everyone |
-| [`browser/`](browser/src/lib.rs) | The same code for browsers, and a whole practice ballot |
-| [`server/`](server/src) | Runs a live ballot next to a Parano1d node, recounts one, and sends cards home |
-| [`site/`](site/src) | The website. Every vote, count and cheat on the practice page is real; only its coins are pretend |
+| A minute | [Try all of it](https://somebodyvoted.duckdns.org): card, payment, vote, count, and your coins back |
+| Two | On the same page, go to "Go on, cheat". A dishonest version of our own code makes six false ballots, and the real count looks at them |
+| Ten | Read [what a published ballot shows](docs/PROOF.md#what-a-published-ballot-shows) and [what we attacked, and what broke](docs/PROOF.md#what-we-attacked-and-what-broke) |
+| Half an hour | Run everything below |
 
-## Try it
-
-You need Rust, a C compiler and libclang, and Node 22 or later. The pages' own checks also need Chrome.
+You need Rust, a C compiler and libclang, and Node 22 or later.
 
 ```sh
-./check.sh                  # every rule, every attack, and a whole ballot on a pretend chain
+./check.sh                  # every rule, every attack, and whole ballots on a pretend chain
 
 cd site && npm install && npm run wasm && npm run build && cd ..
 cargo build --release
 ./target/release/somebody rehearse --site site/dist
 ```
 
-Open the address it prints. That is a whole live ballot with pretend coins: take a card, pay it, vote, and watch the box open about four minutes later. Eleven pretend voters keep you company. Three more checks walk through the site in real Chrome: `node check.mjs`, `node check-live.mjs` and `node check-try.mjs`, all in `site/`.
+Open the address it prints for a whole live ballot of your own. Three more checks walk through the site in Chrome: `node check.mjs`, `node check-live.mjs` and `node check-try.mjs`, all in `site/`.
 
-On our own site you can do the same without installing anything: "Try all of it with pretend coins".
-
-## How a ballot runs
-
-1. **Take a card.** Your browser makes a secret seat and works out an address for it. You send NOID there.
-2. **The doors close** at a block that the ballot paper names. Everyone who is in by then can vote, and nobody else.
-3. **Vote.** You can choose as soon as your card is paid, and the page posts your vote by itself once the box is open. Your browser proves that one of the cards in that block is yours, and doesn't say which. You can change your vote until the box closes.
-4. **The box opens.** Every ballot is published, and anyone can count them.
-5. **The coins go home,** each to the address inside its card.
-
-Everyone votes from the same block so that a published ballot doesn't show when it was made.
-
-## Count a ballot again, without trusting us
+**Count a real ballot again on your own computer.** The program checks every proof against a public explorer, not against our server:
 
 ```sh
-somebody recount "https://the-ballot-site/ballot/#1a2b3c4d5e6f7a8b"
+./target/release/somebody recount "https://the-ballot-site/ballot/#1a2b3c4d5e6f7a8b"
 ```
-
-Use the link to the ballot. Its last part names the paper, so a site can't show you another one. The program downloads every ballot, looks up the one block they must all come from at a public explorer, checks each proof on your computer, and says whether the count matches.
-
-## Get cards home without us
-
-Anyone can send finished cards home. Load the official Parano1d program with the published wallet key below, then:
-
-```sh
-somebody home https://the-ballot-site --node http://127.0.0.1:9601
-```
-
-The published key is the 32 letters `somebody: sends cards home only.` As 64 hex digits: `736f6d65626f64793a2073656e647320636172647320686f6d65206f6e6c792e`. With a card it can do nothing else: the chain lets each coin go only to the address inside its card, and only after the vote. Never keep coins of your own under it. Whoever sends a card home chooses the fee, and the card allows at most 0.02 NOID.
-
-## Run a ballot
-
-A ballot paper is a small file. Its hash is the ballot's name, so nothing in it can change later. Dates are block numbers, about 30 seconds apart.
-
-```json
-{
-  "somebody": 1,
-  "title": "First ballot",
-  "questions": [{ "ask": "What should Parano1d build next?", "answers": ["A phone wallet", "Better guides"] }],
-  "micronoid_per_ballot": 10000000,
-  "crowd": 10,
-  "opens": 480000,
-  "closes": 483700,
-  "ends": 483702
-}
-```
-
-`opens` is where the doors close. Cards must be paid by that block, new ones are handed out until about two minutes before it, and once it is final the box opens. `closes` is the last block for votes, and from `ends` on the coins go home. With fewer cards than `crowd`, a page asks its voter again before it posts a vote that was chosen earlier.
-
-```sh
-somebody paper ballot.json          # checks the paper and prints its name
-somebody serve --paper ballot.json --folder data --site site/dist \
-  --node http://127.0.0.1:9601 --node-data ~/.parano1d/data --send-home
-```
-
-Put a web server with HTTPS in front of it, **with its access log switched off.** Ours keeps no log of visitors, no times of votes and no network addresses. Limits per visitor are held in memory for a minute. The server must be running at some point in the 36 blocks after the doors close, usually 18 minutes, because a node can show that block's State no longer than that.
 
 ## What it does not promise
 
@@ -98,6 +75,20 @@ Put a web server with HTTPS in front of it, **with its access log switched off.*
 - A small crowd gives less cover, and so does a card much bigger than the rest.
 - Whoever runs the server sees the count early, and sees connections. To be hidden from them too, save your card and vote on another connection.
 - The proof design is new and has had no outside review.
+
+## What is here
+
+| Folder | What it does |
+|---|---|
+| [`proof/`](proof/src) | Makes and checks ballots |
+| [`paper/`](paper/src/lib.rs) | The ballot paper and its rules, the same for everyone |
+| [`browser/`](browser/src/lib.rs) | The same code for browsers, and a whole practice ballot |
+| [`server/`](server/src) | Runs a live ballot next to a Parano1d node, counts one again, and sends cards home |
+| [`site/`](site/src) | The website. Every vote, count and cheat on the practice page is real; only its coins are pretend |
+| [`deploy/`](deploy) | Turns a fresh Debian machine into a ballot server |
+| [`december/`](december/README.md) | The experiments from before January 1, 2027, kept as they ran. Nothing else depends on them |
+
+Built for the BEYONDQUANTUM hackathon. Everything outside `december/` was written from January 1, 2027.
 
 ## License
 
