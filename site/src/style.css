@@ -498,6 +498,11 @@ h1.lit {
   font-size: 1.125rem;
 }
 
+.beside > p strong {
+  color: var(--pillar);
+  font-weight: 650;
+}
+
 .beside .row,
 .invite .row {
   display: flex;

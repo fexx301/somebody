@@ -12,8 +12,8 @@ const problems = [];
 const expect = (what, ok) => ok || problems.push(what);
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
-const hall = async () => {
-  const child = spawn("../target/release/somebody", ["rehearse", "--wait", "--seconds-per-block", "0.25", "--site", "dist", "--listen", "127.0.0.1:0"]);
+const hall = async (port = 0) => {
+  const child = spawn("../target/release/somebody", ["rehearse", "--wait", "--seconds-per-block", "0.25", "--site", "dist", "--listen", `127.0.0.1:${port}`]);
   child.stderr.on("data", (d) => problems.push(`hall: ${d}`));
   const ended = new Promise((done) => child.on("exit", done));
   return { child, ended, url: await new Promise((done) => child.stdout.once("data", (d) => done(String(d).trim()))) };
@@ -91,13 +91,29 @@ try {
   await ada.page.waitForFunction(() => document.querySelector("#beside p").textContent === "Your coins are home.", { timeout: 30000 });
   const links = await ada.page.$$eval("#facts a", (all) => all.map((a) => new URL(a.href).pathname));
   expect(`the record links to her own hall: ${links}`, links.length === 4 && links.every((l) => l.startsWith(`${hers}api/`)));
+  const address = ada.page.url();
+  await ada.press("Back to the front page");
+  await ada.page.waitForSelector("#doors");
+  if (!running) {
+    // the hall starts again for the next visitor, while an old page is still open
+    await ada.page.goto(address, { waitUntil: "networkidle0" });
+    await ada.until("The box is open.");
+    halls[0].child.kill();
+    await halls[0].ended;
+    halls[0] = await hall(new URL(halls[0].url).port);
+    await ada.until("This rehearsal is over.");
+    await ada.shot("over");
+    await ada.press("Start again");
+    await ada.until("Who ate the last biscuit?");
+    await ada.page.goto("about:blank");
+    await ada.page.goto(address);
+    await ada.until("This rehearsal is over.");
+  }
 } catch (error) {
   problems.push(error.message);
 } finally {
   await browser.close();
 }
-// five minutes at one block a second, which is quicker here
-if (!problems.length && !running) expect("the hall ends by itself, without trouble", (await Promise.race([halls[0].ended, pause(1500).then(() => "still running")])) !== 1);
 halls.forEach(({ child }) => child.kill());
 await site?.close();
 console.log(problems.length ? `PROBLEMS\n${problems.join("\n")}` : "everything works");

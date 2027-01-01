@@ -39,7 +39,10 @@ async function person(name, url) {
     page.waitForFunction((w) => document.querySelector("#beside h2")?.textContent.startsWith(w), { timeout: ms }, words).catch(async () => {
       throw new Error(`${name} waited for “${words}” but saw “${await title()}”`);
     });
-  const press = (text) => page.locator(`::-p-xpath(//button[.="${text}"])`).setTimeout(8000).click();
+  const press = (text) =>
+    page.locator(`::-p-xpath(//button[.="${text}"])`).setTimeout(8000).click().catch(async (e) => {
+      throw new Error(`${name} couldn’t press “${text}” at “${await title()}”: ${e.message}`);
+    });
   const shot = async (what) => {
     expect(`${name}: nothing sticks out at the side of “${what}”`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (shots) await page.screenshot({ path: `${shots}/live-${width}-${String(n++).padStart(2, "0")}-${what}.png` });
@@ -119,8 +122,6 @@ try {
   // Ada chooses and changes her mind, Ben chooses and closes the page, Cy chooses and will lose the connection
   await ada.choose(2, "Fold it up");
   await ada.until("Your vote is waiting.");
-  await ada.press("Remind me");
-  await pause(600);
   await ada.shot("ready");
   const where = (p) => p.page.$$eval("#more .times li", (all) => Object.fromEntries(all.map((l) => [l.children[0].textContent, l.children[1].textContent])));
   const waiting = await where(ada);
@@ -160,7 +161,6 @@ try {
   const saved = (name) => JSON.parse(readFileSync(join(downloads, name), "utf8"));
   expect("the return slip is one that the official wallet opens", saved("return-slip.json").format === "parano1d-contract" && saved("return-slip.json").opening_hex.length > 200);
   expect("the saved card is Ada’s", saved("my-voter-card.json").seat === (await ada.mine()).seat);
-  expect("the reminder is a calendar entry", readFileSync(join(downloads, "somebody.ics"), "utf8").startsWith("BEGIN:VCALENDAR"));
   const front = await ada.page.browserContext().newPage();
   await front.goto(url, { waitUntil: "networkidle0" });
   expect("the front page leads to the ballot", (await front.$eval("#way-in", (e) => e.textContent)) === "Take a card");
@@ -172,6 +172,9 @@ try {
   await eve.visit();
   await eve.until("The doors have closed.");
   await eve.shot("shut");
+  await eve.press("Remind me");
+  await pause(600);
+  expect("the reminder is a calendar entry", readFileSync(join(downloads, "somebody.ics"), "utf8").startsWith("BEGIN:VCALENDAR"));
 
   // Nobody touches Ada’s page or Cy’s. Both votes go in by themselves, Cy’s after the connection dropped halfway.
   await Promise.all([ada, cy].map((p) => p.until("Somebody voted.")));
@@ -268,7 +271,7 @@ try {
   expect("Ben and Cy see their votes", (await verdict(ben)).includes("yours is in there") && (await marked(ben)) === 1 && (await marked(cy)) === 2);
   expect("Ada’s first device knows that she voted again", (await verdict(ada)).includes("as you last sent it from another device"));
   expect("Eve has no vote to see", !(await verdict(eve)).includes("yours") && (await marked(eve)) === 0);
-  expect("the button goes once it has been used", await ben.page.$eval("#count-start", (e) => e.offsetParent === null));
+  expect("the button has done its work, and leads on", (await ben.page.$eval("#count-start", (e) => e.textContent)) === "Back to the front page");
 
   for (const p of [ada, ben, cy, dee, fay, gus, hal]) {
     await p.page.waitForFunction(() => document.querySelector("#beside p").textContent === "Your coins are home.", { timeout: 30000 });
@@ -366,10 +369,10 @@ try {
     lie(dee, (told) => told.counts[0].pop()).then(async () => expect("a count that doesn’t fit the paper is refused", (await verdict(dee)).includes("doesn’t fit the ballot paper"))),
   ]);
 
-  // a link for another ballot is refused
+  // a link for an earlier rehearsal doesn't lead into another one without a word
   await ben.page.goto("about:blank");
   await ben.visit("/ballot/#0123456789abcdef");
-  await ben.until("This isn’t the ballot your link names.");
+  await ben.until("This rehearsal is over.");
 } catch (error) {
   problems.push(error.message);
 } finally {

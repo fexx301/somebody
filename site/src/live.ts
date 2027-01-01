@@ -91,12 +91,19 @@ function note(text: string) {
   return p;
 }
 
+/** What to do now, brighter than the words around it. */
+function bright(text: string) {
+  const strong = make(`<strong></strong>`);
+  strong.textContent = text;
+  return strong;
+}
+
 /** What this step is about, and the rest. The paper stands between the two on a phone, and beside them elsewhere. */
-function say(title: string, text: string, ...rest: Element[]) {
+function say(title: string, text: string | (string | Element)[], ...rest: Element[]) {
   // the same words stay where they are, so that they don't arrive again
   if (!beside.childElementCount || $("h2", beside).textContent !== title) beside.replaceChildren(make(`<h2 tabindex="-1"></h2>`), make(`<p></p>`));
   $("h2", beside).textContent = title;
-  $("p", beside).textContent = text;
+  $("p", beside).replaceChildren(...[text].flat());
   more.replaceChildren(...rest);
 }
 
@@ -134,7 +141,7 @@ function progress() {
     ["Card paid", noid(block?.amount || paid?.micronoid || 0), false],
     ["Your answer", inBox ? "posted" : me!.choice ? "only in this browser" : "not chosen yet", !inBox && !me!.choice && !over],
     ["In the box", inBox ? "yes" : over ? "no" : opens, !inBox && !!me!.choice && !over],
-    ["Count", over ? "open now" : when(paper.closes + 1), inBox && !over],
+    ["Count", over ? "open now" : inBox && block && paper.pretend ? `${status.ballots} of ${block.allVotes * paper.questions.length} votes are in` : when(paper.closes + 1), inBox && !over],
     ["Coins home", paid?.home_again ? "yes" : status.tip < paper.ends ? when(paper.ends) : "in a few minutes", over],
   ]);
 }
@@ -174,7 +181,9 @@ function step(): Step {
 
 /** Looks at the server, then shows whatever has changed. */
 async function look() {
-  status = await server.status();
+  const now = await server.status();
+  if (now.hash !== status.hash) return gone();
+  status = now;
   // the whole list, so that nobody can see which card we were looking for
   if (me || status.tip > paper.closes) cards = await server.cards();
   if (me) paid = cards.find((c) => c.address === me!.address) ?? paid;
@@ -208,6 +217,17 @@ async function prepare() {
   } catch (error) {
     doubt = (error as Error).message;
   }
+}
+
+/** Another ballot has taken the place of ours. Its blocks and dates say nothing about our own. */
+function gone() {
+  if (shown === "gone") return;
+  shown = "gone";
+  const [title, text, press] = paper.pretend
+    ? ["This rehearsal is over.", "The hall has opened again, for the next one.", "Start again"]
+    : ["This ballot is over.", "Another one has taken its place here.", "Go to the new one"];
+  say(title, text, row(button(press, () => (location.href = location.pathname))));
+  stage.replaceChildren(bigDoor(true));
 }
 
 // ---- what each step looks like ----
@@ -420,12 +440,14 @@ function waiting(same: boolean) {
   say(
     "Your vote is waiting.",
     doubt ||
-      (open
-        ? "It isn’t in the box yet. Leave this page open, and it goes in by itself once the doors have closed. If you close the page, open it again before the vote ends."
-        : "It isn’t in the box yet. The doors have closed, and it goes in by itself once their block is final. Leave this page open."),
+      (paper.pretend
+        ? ["It isn’t in the box yet. ", bright("Stay here: it goes in by itself as soon as the doors have closed.")]
+        : open
+          ? ["It isn’t in the box yet. ", bright("Leave this page open, and it goes in by itself once the doors have closed."), " If you close the page, open it again before the vote ends."]
+          : ["It isn’t in the box yet. The doors have closed, and it goes in by itself once their block is final. ", bright("Leave this page open.")]),
     progress(),
-    row(button("Remind me", () => remind(paper.opens + FINAL + 2, "Open this page to send your vote")), second("Save my card", saveCard)),
-    row(quiet("Change my answer", () => (delete me!.choice, save(), again()))),
+    ...(paper.pretend ? [] : [row(button("Remind me", () => remind(paper.opens + FINAL + 2, "Open this page to send your vote")))]),
+    row(quiet("Change my answer", () => (delete me!.choice, save(), again())), quiet("Save my card", saveCard)),
   );
   const everyone = make(`<div class="everyone ${same ? "" : "new"}"><p></p></div>`);
   const doors = crowd(Math.min(status.cards, 60));
@@ -523,15 +545,17 @@ function retry() {
 
 function voted(same: boolean) {
   const marks = Object.keys(me!.votes);
-  const { crowd: all, allVotes } = block!;
+  const all = block!.crowd;
   const from = all === 1 ? "Yours is the only card, so this vote is no secret." : `It came from one of ${all} cards, and nobody can tell which.`;
-  const most = allVotes * paper.questions.length;
+  // without a word about what comes next, this looks like a dead end
+  const next = paper.pretend ? "Stay here: the box opens by itself in a moment." : `You’re done. The box opens ${when(paper.closes + 1)}, and then you can count the votes yourself.`;
+  const change = second("Change my vote", () => ((changing = true), again()));
   say(
     "Somebody voted.",
-    most > marks.length ? `${from} ${status.ballots} of ${most} votes are in so far.` : from,
+    [`${from} `, bright(next)],
     crowd(Math.min(all, 60)),
     progress(),
-    row(button("Remind me", () => remind(paper.closes + 1, "The ballot box is open")), second("Change my vote", () => ((changing = true), again()))),
+    paper.pretend ? row(change) : row(button("Remind me", () => remind(paper.closes + 1, "The ballot box is open")), change),
   );
   if (same) return;
   const receipt = make(`<div class="receipt"><strong></strong><span>Only you know it’s yours. Look for it when the box opens.</span></div>`);
@@ -632,6 +656,10 @@ async function openBox() {
     start.hidden = true;
     try {
       await countAgain(found, line, mine);
+      if (!paper.pretend) return;
+      start.textContent = "Back to the front page";
+      start.onclick = () => (location.href = "/");
+      start.hidden = false;
     } catch (error) {
       $("#count-status").textContent = (error as Error).message;
       start.hidden = false;
@@ -699,6 +727,8 @@ async function begin() {
   $("#pretend").hidden = !paper.pretend;
   const wanted = location.hash.slice(1);
   if (name !== status.hash || (wanted && !name.startsWith(wanted))) {
+    // the halls with pretend coins start again and again, each time with another paper
+    if (name === status.hash && paper.pretend) return gone();
     say("This isn’t the ballot your link names.", "The questions or dates have been changed, or the link is for an older ballot. Please don’t vote here.");
     return;
   }
