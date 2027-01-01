@@ -1,7 +1,8 @@
 <p align="center"><a href="https://somebodyvoted.duckdns.org"><img src="site/public/card.png" width="840" alt="A row of identical doors. Light falls out of one of them. Somebody voted. Nobody knows who. A secret ballot for people who hold NOID."></a></p>
 
 <p align="center">
-  <a href="https://somebodyvoted.duckdns.org"><strong>Try it in a minute, no wallet needed</strong></a><br>
+  <a href="https://somebodyvoted.duckdns.org"><strong>Try it in a minute, no wallet needed</strong></a> ·
+  <a href="https://youtu.be/tyujnfV2rXU"><strong>Watch the film (2:28)</strong></a><br>
   <a href="#who-can-see-what">Who can see what</a> ·
   <a href="#why-it-only-works-on-parano1d">Why Parano1d</a> ·
   <a href="#we-attacked-it">We attacked it</a> ·
