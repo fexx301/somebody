@@ -15,17 +15,21 @@ interface Mine {
   home: string;
   address: string;
   terms: string;
-  /** The highest number we have put on a ballot. */
-  sequence: number;
-  /** What we have in the box: the tag of each ballot, and its answer. */
-  votes: Record<string, number>;
+  /** The newest ballot number we have used for each question and vote. */
+  numbers: Record<string, number>;
+  /** What we have in the box: for each tag, the answer and the ballot's number. */
+  votes: Record<string, { answer: number; number: number }>;
   /** Answers that still have to go in. They go in by themselves as soon as they can. */
   choice?: number[];
+  /** The list of cards left ours out, so we never vote with it: see late(). */
+  out?: boolean;
 }
 
 type Step = "take" | "shut" | "pay" | "small" | "wait" | "late" | "vote" | "voted" | "trouble" | "closed";
 
 const FINAL = 18;
+/** Ballot numbers have 32 bits. */
+const LAST_NUMBER = 2 ** 32 - 1;
 const [stage, beside] = [$("#stage"), $("#beside")];
 let status: server.Status;
 let paper: server.PaperText;
@@ -35,7 +39,7 @@ let paid: server.PaidCard | undefined;
 /** Every card, as the server lists them. */
 let cards: server.PaidCard[] = [];
 /** The one block that everyone votes from, once the public explorer agrees with it: our votes, and everyone's. */
-let block: { height: number; votes: number; crowd: number; allVotes: number } | undefined;
+let block: { votes: number; crowd: number; allVotes: number } | undefined;
 let doubt = "";
 /** Why a vote didn't go in. */
 let trouble: { why: string; answers: number[] } | undefined;
@@ -148,8 +152,8 @@ function step(): Step {
   if (!me) return status.tip + server.LAST_CARD < paper.opens ? "take" : "shut";
   if (!paid) return status.tip < paper.opens ? "pay" : "shut";
   if (paid.micronoid < paper.micronoid_per_ballot) return "small";
+  if (me.out) return "late";
   if (!block) return "wait";
-  if (!block.votes) return "late";
   if (trouble) return "trouble";
   const all = Object.keys(me.votes).length >= paper.questions.length * block.votes;
   return all && !me.choice && !changing ? "voted" : "vote";
@@ -161,7 +165,7 @@ async function look() {
   // the whole list, so that nobody can see which card we were looking for
   if (me || status.tip > paper.closes) cards = await server.cards();
   if (me) paid = cards.find((c) => c.address === me!.address) ?? paid;
-  if (paid && !block && status.file && status.tip <= paper.closes) await prepare();
+  if (paid && !block && !me?.out && status.open && status.tip <= paper.closes) await prepare();
   render();
 }
 
@@ -175,11 +179,15 @@ async function prepare() {
     const view = new DataView(found.buffer, found.byteOffset);
     const [height, amount, crowd, allVotes] = [0, 72, 80, 88].map((at) => Number(view.getBigUint64(at, true)));
     const theirs = await server.explorer(status.rehearsal, height);
-    // The count only takes ballots from one block. Another one could be used to recognise a visitor.
-    if (height < paper.opens || height >= paper.opens + 10 || theirs.hash !== hex(found.slice(8, 40)) || theirs.state_root !== hex(found.slice(40, 72))) {
+    // the paper names the block, so that nobody can be given another one and be recognised by it
+    if (height !== paper.opens || theirs.hash !== hex(found.slice(8, 40)) || theirs.state_root !== hex(found.slice(40, 72))) {
       throw new Error("The server gave us a block that isn’t the right one. Please don’t vote, and tell us what you saw.");
     }
-    block = { height, votes: Math.min(10, Math.floor(amount / paper.micronoid_per_ballot)), crowd, allVotes };
+    block = { votes: Math.min(10, Math.floor(amount / paper.micronoid_per_ballot)), crowd, allVotes };
+    if (me && !amount) {
+      me.out = true;
+      save();
+    }
   } catch (error) {
     doubt = (error as Error).message;
   }
@@ -248,7 +256,7 @@ function take(same: boolean) {
 /** Works out a card, here and nowhere else. Returns it with the public half of its seat. */
 async function work(home: string, seat: Uint8Array, fresh = false): Promise<[Mine, string]> {
   const [address, open] = new TextDecoder().decode(await workers.need({ op: "take", seat, home }, { only: 0, urgent: fresh })).split(" ");
-  return [{ seat: hex(seat), home, address, terms: "", sequence: 0, votes: {} }, open];
+  return [{ seat: hex(seat), home, address, terms: "", numbers: {}, votes: {} }, open];
 }
 
 /** An answer that hasn't gone in yet stays here: a saved card must not hold a surprise. */
@@ -265,7 +273,8 @@ function loadCard() {
       if (saved.paper !== status.hash) throw new Error("That card belongs to another ballot.");
       if (!/^[0-9a-f]{64}$/.test(saved.seat)) throw new Error("That file isn’t a voter card.");
       const [card] = await work(saved.home, unhex(saved.seat));
-      me = { ...card, terms: String(saved.terms), sequence: Number(saved.sequence) || 0, votes: saved.votes ?? {} };
+      const numbers = Object.entries(saved.numbers ?? {}).filter(([, n]) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < LAST_NUMBER);
+      me = { ...card, terms: String(saved.terms), numbers: Object.fromEntries(numbers) as Mine["numbers"], votes: saved.votes ?? {}, out: saved.out };
       save();
       await look();
     } catch (error) {
@@ -331,8 +340,20 @@ function small() {
   stage.replaceChildren(bigDoor(true));
 }
 
+/**
+ * Our card isn't in the list for this block. Either it was paid too late, or the server left it out to see who
+ * then can't vote, and comes back: that would tell it which card is whose. So we don't try again.
+ */
 function late() {
-  say("Your card came too late.", `It was paid after the doors closed, so it can’t vote this time. Your ${noid(paid!.micronoid)} still comes home ${when(paper.ends)}.`);
+  const late = paid!.paid > paper.opens;
+  const home = `Your ${noid(paid!.micronoid)} still comes home ${when(paper.ends)}.`;
+  say(
+    late ? "Your card came too late." : "Your card isn’t on the list.",
+    late
+      ? `It was paid after the doors closed, so it can’t vote this time. ${home}`
+      : `It was paid in time, so this should not happen. Somebody may be trying to find out which card is yours, so this page won’t vote with it. Please tell us in public. ${home}`,
+    ...(late ? [note("Do you know that you paid in time? Then please tell us in public, and don’t try again from another place.")] : []),
+  );
   stage.replaceChildren(bigDoor(true));
 }
 
@@ -398,18 +419,30 @@ function vote(same: boolean) {
   if (chosen && !few) post(form, chosen);
 }
 
+interface Made {
+  /** Question and vote, as in Mine.numbers. */
+  key: string;
+  number: number;
+  answer: number;
+  ballot: Uint8Array;
+}
+
 async function post(form: HTMLFormElement, answers: number[]) {
   busy = true;
   // kept until the box has it, so that closing the page loses nothing
   me!.choice = answers;
   const all = async () => {
-    // Numbers start anywhere and rise by any amount, so a published ballot doesn't show whether it was changed.
-    me!.sequence = (me!.sequence || random(2 ** 31)) + 1 + random(2 ** 20);
-    save();
-    const made: { ballot: Uint8Array; answer: number }[] = [];
+    const made: Made[] = [];
     for (const [question, answer] of answers.entries()) {
       for (let nth = 0; nth < block!.votes; nth++) {
-        made.push({ ballot: await workers.need({ op: "vote", nth, question, answer, sequence: me!.sequence }, { only: 0 }), answer });
+        // Each ballot has a number of its own. It starts anywhere and goes up by one, so published ballots show
+        // neither which of them belong to one card, nor whose vote was changed.
+        const key = `${question}.${nth}`;
+        const number = (me!.numbers[key] ?? random(2 ** 31)) + 1;
+        if (number > LAST_NUMBER) throw new Error("The box says that this vote can’t be changed any more. If that wasn’t you, please tell us.");
+        me!.numbers[key] = number;
+        save();
+        made.push({ key, number, answer, ballot: await workers.need({ op: "vote", nth, question, answer, sequence: number }, { only: 0 }) });
       }
     }
     return made;
@@ -458,14 +491,14 @@ function retry() {
 }
 
 /** Puts ballots in the box. False if it holds a newer one, which our card must have sent from another device. */
-async function send(made: { ballot: Uint8Array; answer: number }[]) {
-  for (const { ballot, answer } of made) {
+async function send(made: Made[]) {
+  for (const { key, number, ballot, answer } of made) {
     const newer = await server.cast(ballot);
     if (newer !== undefined) {
-      me!.sequence = Math.max(me!.sequence, newer);
+      me!.numbers[key] = Math.max(number, newer);
       return false;
     }
-    me!.votes[hex(tagOf(ballot))] = answer;
+    me!.votes[hex(tagOf(ballot))] = { answer, number };
     save();
   }
   return true;
@@ -522,10 +555,10 @@ function facts() {
   could.textContent = block ? `${number(block.crowd)}, with ${number(block.allVotes)} ${block.allVotes === 1 ? "vote" : "votes"}` : "…";
   cast.textContent = number(status.ballots);
   const link = $<HTMLAnchorElement>("a", from);
-  link.textContent = block ? number(block.height) : "…";
-  if (block) link.href = server.explained(status.rehearsal, block.height);
+  link.textContent = number(paper.opens);
+  link.href = server.explained(status.rehearsal, paper.opens);
   home.textContent = `${number(cards.filter((c) => c.home_again).length)} of ${number(cards.length)}`;
-  $("code", command).textContent = `somebody recount ${location.origin}`;
+  $("code", command).textContent = `somebody recount "${location.href}"`;
   $("#facts").replaceChildren(list);
 }
 
@@ -535,9 +568,14 @@ async function openBox() {
   const found = await server.results();
   const mine = new Set(Object.keys(me?.votes ?? {}));
   const total = found.ballots.length;
+  const shape = (counts: unknown[][]) => counts.map((c) => c.length).join();
+  const fits = shape(found.counts) === shape(paper.questions.map((q) => q.answers)) && found.ballots.every((b) => paper.questions[b.question]?.answers[b.answer]);
+  if (!fits) throw new Error("What the server published doesn’t fit the ballot paper. Please tell everyone.");
+  const listed = new Set(found.ballots.map((b) => b.tag));
+  const missing = [...mine].some((tag) => !listed.has(tag));
   $("#count").hidden = false;
   $("#count-title").textContent = total === 1 ? "One vote." : `${total} votes.`;
-  $("#count-status").textContent = "This is our count. Don’t take our word for it.";
+  $("#count-status").textContent = missing ? "Your own vote is missing from this list. Please tell everyone." : "This is our count. Don’t take our word for it.";
 
   const tables = paper.questions.map((question, q) => {
     const table = make(`<section class="question"><h3></h3><ol class="tally"></ol></section>`);
@@ -555,7 +593,8 @@ async function openBox() {
   found.ballots.forEach((b) => $(".slips", line(b.question, b.answer)).append(mark(unhex(b.tag), mine.has(b.tag))));
 
   const start = $<HTMLButtonElement>("#count-start");
-  start.hidden = !total;
+  // also for an empty box: a server that hides votes must not hide the button with them
+  start.hidden = !total && !mine.size && found.counts.flat().every((n) => !n);
   start.textContent = "Count them yourself";
   start.onclick = async () => {
     start.hidden = true;
@@ -572,8 +611,7 @@ async function openBox() {
 async function countAgain(found: server.Results, line: (q: number, a: number) => HTMLElement, mine: Set<string>) {
   const said = $("#count-status");
   said.textContent = "Looking up the block";
-  if (found.block < paper.opens || found.block >= paper.opens + 10) throw new Error("These votes come from the wrong block. This count is wrong: please tell everyone.");
-  const root = unhex((await server.explorer(status.rehearsal, found.block)).state_root);
+  const root = unhex((await server.explorer(status.rehearsal, paper.opens)).state_root);
   document.querySelectorAll("#tallies .slips").forEach((s) => s.replaceChildren());
   document.querySelectorAll<HTMLOutputElement>("#tallies output").forEach((o) => (o.value = "0"));
   const seen = new Map<string, { answer: number; sequence: number }>();
@@ -584,13 +622,13 @@ async function countAgain(found: server.Results, line: (q: number, a: number) =>
     for (let next = queue.shift(); next; next = queue.shift()) {
       const ballot = await server.ballot(next.tag);
       const verdict = await workers.ask({ op: "count", root, ballot });
-      const tag = verdict.ok ? hex(verdict.bytes.slice(0, 32)) : "";
-      if (!verdict.ok || seen.has(tag)) {
+      const rest = verdict.ok && new DataView(verdict.bytes.buffer, verdict.bytes.byteOffset + 32);
+      const [question, answer, sequence] = rest ? [rest.getUint16(0, true), rest.getUint16(2, true), rest.getUint32(4, true)] : [-1, -1, 0];
+      const tag = next.tag;
+      if (!verdict.ok || hex(verdict.bytes.slice(0, 32)) !== tag || seen.has(tag) || !paper.questions[question]?.answers[answer]) {
         bad++;
         continue;
       }
-      const rest = new DataView(verdict.bytes.buffer, verdict.bytes.byteOffset + 32);
-      const [question, answer, sequence] = [rest.getUint16(0, true), rest.getUint16(2, true), rest.getUint32(4, true)];
       seen.set(tag, { answer, sequence });
       const at = line(question, answer);
       $(".slips", at).append(mark(unhex(tag), mine.has(tag)));
@@ -602,9 +640,9 @@ async function countAgain(found: server.Results, line: (q: number, a: number) =>
   await Promise.all(Array.from({ length: 4 }, work));
   // Only someone with our card can make a ballot with our tag, so a higher number is our own later vote.
   const same = found.counts.every((answers, q) => answers.every((n, a) => n === Number($<HTMLOutputElement>("output", line(q, a)).value)));
-  const ours = Object.entries(me?.votes ?? {}).map(([tag, answer]) => {
+  const ours = Object.entries(me?.votes ?? {}).map(([tag, { answer, number }]) => {
     const inBox = seen.get(tag);
-    return !inBox || (inBox.sequence <= me!.sequence && inBox.answer !== answer) ? "wrong" : inBox.sequence > me!.sequence ? "newer" : "right";
+    return !inBox || (inBox.sequence <= number && inBox.answer !== answer) ? "wrong" : inBox.sequence > number ? "newer" : "right";
   });
   const seconds = ((performance.now() - began) / 1000).toFixed(1);
   $("#count-title").textContent = `${seen.size === 1 ? "One vote" : `${seen.size} votes`}. You counted ${seen.size === 1 ? "it" : "them"}.`;
@@ -622,6 +660,7 @@ async function countAgain(found: server.Results, line: (q: number, a: number) =>
 async function begin() {
   status = await server.status();
   paper = JSON.parse(status.paper);
+  if (!server.sensible(paper)) throw new Error("This server’s ballot paper makes no sense. Please don’t send it any coins.");
   const open = { op: "open", paper: status.paper, ends: paper.ends, unit: paper.micronoid_per_ballot } as const;
   workers = pool([open]);
   const name = hex(await workers.need(open, { only: 0 }));

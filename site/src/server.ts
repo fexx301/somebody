@@ -12,10 +12,12 @@ export interface Status {
   seconds_per_block: number;
   cards: number;
   ballots: number;
-  file: [height: number, root: string] | null;
+  /** Whether the block that everyone votes from is final, so that the box takes votes. */
+  open: boolean;
 }
 
 export interface PaperText {
+  somebody: number;
   title: string;
   questions: { ask: string; answers: string[] }[];
   micronoid_per_ballot: number;
@@ -26,6 +28,16 @@ export interface PaperText {
   closes: number;
   ends: number;
 }
+
+/** The same limits as Paper::read in server/src/paper.rs. A page must not trust a paper because a server sent it. */
+export const sensible = (p: PaperText) =>
+  p.somebody === 1 &&
+  [1, 2, 3].includes(p.questions.length) &&
+  p.questions.every((q) => q.answers.length >= 2 && q.answers.length <= 12) &&
+  [p.micronoid_per_ballot, p.opens, p.closes, p.ends].every((n) => Number.isSafeInteger(n) && n > 0) &&
+  p.opens + 18 < p.closes &&
+  p.closes < p.ends &&
+  p.ends - p.opens <= 100_000;
 
 export interface PaidCard {
   address: string;
@@ -40,8 +52,6 @@ export interface PaidCard {
 export interface Results {
   counts: number[][];
   ballots: { tag: string; question: number; answer: number; sequence: number }[];
-  /** The block that every ballot was made from. */
-  block: number;
 }
 
 /** `passing` trouble may be gone in a minute. */

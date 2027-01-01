@@ -195,8 +195,11 @@ fn said(result: Result<Vec<u8>, &str>) -> i32 {
 #[no_mangle]
 pub extern "C" fn open_paper(ends: u64, unit: u64) -> i32 {
     let hash = BUFFER.with_borrow(|b| *blake3::hash(b).as_bytes());
-    LIVE.set(Live { paper: Some(Paper { hash, ends, unit }), ..Live::default() });
-    put(&hash)
+    let paper = Paper { hash, ends, unit };
+    answer(paper.check().map(|()| {
+        LIVE.set(Live { paper: Some(paper), ..Live::default() });
+        hash.to_vec()
+    }))
 }
 
 /// Takes a seat: 32 secret bytes, then the return address as text. Leaves the card's address and the public
@@ -306,6 +309,8 @@ mod tests {
     #[test]
     fn a_live_ballot() {
         let json = br#"{"title":"a paper"}"#;
+        give(&[json]);
+        assert!(open_paper(450_000, 0) < 0 && open_paper(450_000, u64::MAX) < 0, "a vote must cost something possible");
         give(&[json]);
         open_paper(450_000, 10 * NOID);
         let paper = Paper { hash: text().try_into().unwrap(), ends: 450_000, unit: 10 * NOID };
