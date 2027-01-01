@@ -147,6 +147,48 @@ fn a_card_nobody_paid_for() {
     });
 }
 
+/// A hidden value that no rule mentions could be anything, and a cheat would start there.
+#[test]
+fn no_hidden_value_is_forgotten() {
+    let paper = paper();
+    let card = Card::new([1; 32]).unwrap();
+    let (root, coins) = state(&[(card.address(&paper), 10 * NOID, 5), ([7; 32], 1, 1)]);
+    let (tag, context) = (tag_of(&paper, &card.seat, 0, 0), context(&paper, 0));
+    let circuit = circuit::ballot(&Chain::new(), &paper, &root, &tag, &context, &witness(&card, &coins[0], 0));
+    assert!(circuit.holds());
+    let mut mentioned = vec![false; circuit.z.len()];
+    for (gate, rule) in circuit.wires.iter().enumerate().flat_map(|(i, w)| w.iter().flatten().map(move |s| (Some(i), s))) {
+        rule.terms
+            .iter()
+            .filter(|(i, f)| **f != 0 && Some(**i as usize) != gate)
+            .for_each(|(i, _)| mentioned[*i as usize] = true);
+    }
+    circuit.zeros.iter().flat_map(|s| &s.terms).filter(|(_, f)| **f != 0).for_each(|(i, _)| mentioned[*i as usize] = true);
+    let forgotten: Vec<usize> = (0..mentioned.len()).filter(|i| !mentioned[*i]).collect();
+    assert!(mentioned.len() > 20_000 && forgotten.is_empty(), "no rule mentions {forgotten:?}");
+}
+
+/// Every number a ballot shows is masked with fresh randomness, so none may ever turn up twice, even in two
+/// ballots from the same card with the same answer. A mask that was forgotten or used again would show here.
+#[test]
+fn no_number_turns_up_twice() {
+    let paper = paper();
+    let card = Card::new([1; 32]).unwrap();
+    let (root, coins) = state(&[(card.address(&paper), 10 * NOID, 5), ([7; 32], 1, 1)]);
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..3 {
+        let file = Ballot::cast(&paper, &card, &coins[0], &root, 0, choice(1)).unwrap().to_bytes();
+        // after the heading and 128 hashes: three answers, the height of a column, then columns with their paths
+        let (answers, rest) = file[88 + 128 * 32..].split_at(5 * 1024 * 16);
+        let wide = u16::from_le_bytes([rest[0], rest[1]]) as usize * 16;
+        let opened = rest[2..].chunks(wide + 7 * 32).flat_map(|column| column[..wide].chunks(16));
+        let numbers: Vec<&[u8]> = answers.chunks(16).chain(opened).collect();
+        let (zero, masked): (Vec<&[u8]>, Vec<&[u8]>) = numbers.into_iter().partition(|n| *n == [0; 16]);
+        assert_eq!(zero.len(), 1024 - 176, "only the products of data cells are zero");
+        assert!(masked.len() > 16_000 && masked.into_iter().all(|n| seen.insert(n.to_vec())), "a number turned up twice");
+    }
+}
+
 /// Cards made for other terms: coins that come home early could vote again, and coins from another ballot
 /// were locked for another question.
 #[test]

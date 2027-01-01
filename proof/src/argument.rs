@@ -151,7 +151,29 @@ pub fn verify(circuit: &Circuit, statement: &[u8], proof: &Proof) -> Result<(), 
         return Err("the proof has the wrong shape");
     }
     let seed = first_seed(statement, cap);
-    let Challenge { rows, products, weights, total } = Challenge::new(circuit, &seed);
+    let opened = points(&seed, answers);
+    for (j, Column { values, path }) in opened.iter().zip(columns) {
+        let mut hash = hash_column(values);
+        for (level, sibling) in path.iter().enumerate() {
+            hash = if j >> level & 1 == 1 { hash_pair(sibling, &hash) } else { hash_pair(&hash, sibling) };
+        }
+        if hash != cap[j >> PATH] {
+            return Err("an opened point was not committed to");
+        }
+    }
+    answers_fit(circuit, &seed, answers, &opened, columns)
+}
+
+/// Whether these answers to the seed's questions follow the rules and match the opened points.
+fn answers_fit(
+    circuit: &Circuit,
+    seed: &Hash,
+    answers: &Answers,
+    opened: &[usize],
+    columns: &[Column],
+) -> Result<(), &'static str> {
+    let m = circuit.z.len() / DATA;
+    let Challenge { rows, products, weights, total } = Challenge::new(circuit, seed);
     if sum(&answers.wiring[..ROW]) != total {
         return Err("the values do not follow the rules");
     }
@@ -162,14 +184,7 @@ pub fn verify(circuit: &Circuit, statement: &[u8], proof: &Proof) -> Result<(), 
     let fft = Fft::new(CODE.trailing_zeros() as usize + 1);
     let [row_code, wiring_code, product_code] = [&answers.rows, &answers.wiring, &answers.products].map(|a| spread(&fft, a));
     let weight_code: Vec<Vec<F>> = weight_rows(&weights).map(|w| spread(&fft, &w)).collect();
-    for (j, Column { values, path }) in points(&seed, answers).into_iter().zip(columns) {
-        let mut hash = hash_column(values);
-        for (level, sibling) in path.iter().enumerate() {
-            hash = if j >> level & 1 == 1 { hash_pair(sibling, &hash) } else { hash_pair(&hash, sibling) };
-        }
-        if hash != cap[j >> PATH] {
-            return Err("an opened point was not committed to");
-        }
+    for (&j, Column { values, .. }) in opened.iter().zip(columns) {
         let (row_mask, wiring_mask, product_mask) = (values[3 * m], values[3 * m + 1], values[3 * m + 2]);
         if dot(&rows, &values[..3 * m]) ^ row_mask != row_code[j] {
             return Err("the rows are not polynomials");
@@ -340,7 +355,11 @@ fn elements(from: &mut &[u8], n: usize) -> Option<Vec<F>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{chain::Arith, circuit::Rule};
+    use crate::{
+        chain::{Arith, Chain},
+        circuit::{ballot, Rule, Witness},
+        Paper,
+    };
 
     /// "I know two numbers whose product is `product`."
     fn factors(a: F, b: F, product: F) -> Circuit {
@@ -461,5 +480,42 @@ mod tests {
             }
             assert_eq!(rank, OPENED);
         }
+    }
+
+    /// Zero knowledge, by doing it. Whoever may choose the questions first can make a ballot's answers and
+    /// opened points without any card: random numbers, except where the checks themselves fix them. Here the
+    /// State and the tag belong to nobody, and everything but the commitment passes.
+    ///
+    /// In a real ballot the same numbers are spread in exactly the same way: the masks make the answers
+    /// random, and the test above shows it for the opened points. So they say nothing that these don't.
+    #[test]
+    fn anyone_can_fake_what_is_opened() {
+        let paper = Paper { hash: [1; 32], ends: 450_000, unit: 10_000_000 };
+        let circuit = fill(ballot(&Chain::new(), &paper, &[2; 32], &[3; 32], &[0; 32], &Witness::blank()));
+        let m = circuit.z.len() / DATA;
+        let (seed, opened) = ([9; 32], (0..OPENED).map(|i| 101 * i).collect::<Vec<_>>());
+        let Challenge { rows, products, weights, total } = Challenge::new(&circuit, &seed);
+
+        let noise = |n| random(n).unwrap();
+        let mut answers = Answers { rows: noise(ROW), wiring: noise(2 * ROW), products: noise(2 * ROW) };
+        answers.wiring[0] = sum(&answers.wiring[1..ROW]) ^ total;
+        answers.products[..DATA].fill(0);
+
+        let fft = Fft::new(CODE.trailing_zeros() as usize + 1);
+        let weights: Vec<Vec<F>> = weight_rows(&weights).map(|w| spread(&fft, &w)).collect();
+        let codes = [&answers.rows, &answers.wiring, &answers.products].map(|a| spread(&fft, a));
+        let column = |j: &usize| {
+            let mut v = noise(3 * m);
+            let row = dot(&rows, &v);
+            let wiring = (0..3 * m).fold(0, |sum, i| sum ^ mul(weights[i][*j], v[i]));
+            let product = (0..m).fold(0, |sum, i| sum ^ mul(products[i], mul(v[i], v[m + i]) ^ v[2 * m + i]));
+            v.extend([row, wiring, product].iter().zip(&codes).map(|(here, code)| here ^ code[*j]));
+            v.extend(noise(1));
+            Column { values: v, path: vec![] }
+        };
+        let columns: Vec<Column> = opened.iter().map(column).collect();
+        assert_eq!(answers_fit(&circuit, &seed, &answers, &opened, &columns), Ok(()));
+        // with the questions chosen afterwards, the same numbers are worthless
+        assert!(answers_fit(&circuit, &[8; 32], &answers, &opened, &columns).is_err());
     }
 }
