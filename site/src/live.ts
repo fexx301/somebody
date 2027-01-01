@@ -125,7 +125,7 @@ function lines(rows: [what: string, text: string, now: boolean][]) {
 
 /** What anyone can do until when. */
 function times() {
-  const [early, over] = [status.tip < paper.opens, status.tip > paper.closes];
+  const [early, over] = [status.tip + server.LAST_CARD < paper.opens, status.tip > paper.closes];
   return lines([
     ["Take a card", early ? until(paper.opens) : "over", early],
     ["Vote", over ? "over" : early && paper.pretend ? when(paper.closes) : until(paper.closes), !early && !over],
@@ -226,7 +226,7 @@ function gone() {
   const [title, text, press] = paper.pretend
     ? ["This rehearsal is over.", "The hall has opened again, for the next one.", "Start again"]
     : ["This ballot is over.", "Another one has taken its place here.", "Go to the new one"];
-  say(title, text, row(button(press, () => (location.href = location.pathname))));
+  say(title, text, row(button(press, async () => (location.href = (paper.pretend && (await server.freeHall())) || location.pathname))));
   stage.replaceChildren(bigDoor(true));
 }
 
@@ -338,13 +338,19 @@ function another() {
 }
 
 function shut() {
+  const reminder = () => remind(paper.closes + 1, "The ballot box is open");
   if (me) say("The doors have closed.", "Please don’t send anything to your card now. It would be too late to vote with. If you just did, it still comes home.", times());
   else {
     say(
       "The doors have closed.",
-      `${status.cards === 1 ? "One card is" : `${status.cards} cards are`} in. Come back when the vote is over, and count it yourself.`,
+      paper.pretend
+        ? "Somebody else was quicker, and this hall is busy now."
+        : `${status.cards === 1 ? "One card is" : `${status.cards} cards are`} in. Come back when the vote is over, and count it yourself.`,
       times(),
-      row(button("Remind me", () => remind(paper.closes + 1, "The ballot box is open"))),
+      // in a rehearsal somebody else was quicker, and there are more halls
+      paper.pretend
+        ? row(button("Find a free hall", async () => (location.href = (await server.freeHall()) ?? "/")), second("Remind me", reminder))
+        : row(button("Remind me", reminder)),
       row(quiet("I already have a card", loadCard), quiet("Try a practice vote", () => (location.href = "/#practice"))),
     );
   }

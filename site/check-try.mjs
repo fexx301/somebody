@@ -1,5 +1,5 @@
-// A visitor finds the halls with pretend coins from the front page and goes through everything, while another finds
-// the first hall busy. Then the hall ends by itself, so that it can be started again.
+// A visitor finds the halls with pretend coins from the front page and goes through everything. Another one is too late
+// for that hall and finds the next. Then the hall starts again while the first visitor's page is still open.
 // node check-try.mjs [folder for screenshots] [width] [height]. Needs `cargo build --release -p somebody`.
 // SITE=https://the-site node check-try.mjs does the same on a site that is already running, in about three minutes.
 import { spawn } from "node:child_process";
@@ -58,12 +58,15 @@ try {
   const ada = await visitor("Ada");
   await ada.enter();
   const hers = new URL(ada.page.url()).pathname.replace("ballot/", "");
-  expect(`Ada is in a hall: ${hers}`, running ? /^\/try\/\d\/$/.test(hers) : hers === "/try/1/");
+  expect(`Ada is in a hall: ${hers}`, /^\/try\/\d\/$/.test(hers));
+  const number = Number(hers[5]) - 1;
   expect("and is told that it is a rehearsal", await ada.page.$eval("#pretend", (e) => !e.hidden));
   const crowd = await ada.page.$eval("#more .note", (e) => e.textContent);
   expect(`others are in already: ${crowd}`, crowd.startsWith("9 cards"));
-  // she takes her time, and the doors wait
-  await pause(4000);
+  // Ben stands at the same door. She takes her time, and the doors wait, but she is the first to pay.
+  const ben = await visitor("Ben");
+  await ben.page.goto(ada.page.url(), { waitUntil: "networkidle0" });
+  await ben.until("Who ate the last biscuit?");
   await ada.press("No wallet? Use a pretend address");
   await ada.shot("address");
   await ada.press("Make my card");
@@ -73,13 +76,12 @@ try {
   await ada.page.click(".paper label:nth-of-type(3)");
   await ada.press("Fold it up");
   await ada.until("Your vote is waiting.");
-  await pause(3000);
-
-  const ben = await visitor("Ben");
-  await ben.enter();
-  const his = new URL(ben.page.url()).pathname.replace("ballot/", "");
-  // at the pace of a real site her doors are still open, and he may join her
-  expect(`hers is busy, so Ben is sent to another: ${his}`, running || his !== hers);
+  await ben.until("The doors have closed.");
+  await ben.shot("late");
+  expect("no more cards, and the page doesn’t say otherwise", (await ben.page.$eval("#more .times li span", (e) => e.textContent)) === "over");
+  await ben.press("Find a free hall");
+  await ben.until("Who ate the last biscuit?");
+  expect("Ben finds another hall", /^\/try\/\d\/ballot\/$/.test(new URL(ben.page.url()).pathname) && !ben.page.url().includes(hers));
 
   await ada.until("Somebody voted.");
   await ada.shot("voted");
@@ -98,9 +100,9 @@ try {
     // the hall starts again for the next visitor, while an old page is still open
     await ada.page.goto(address, { waitUntil: "networkidle0" });
     await ada.until("The box is open.");
-    halls[0].child.kill();
-    await halls[0].ended;
-    halls[0] = await hall(new URL(halls[0].url).port);
+    halls[number].child.kill();
+    await halls[number].ended;
+    halls[number] = await hall(new URL(halls[number].url).port);
     await ada.until("This rehearsal is over.");
     await ada.shot("over");
     await ada.press("Start again");

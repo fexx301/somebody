@@ -5,7 +5,7 @@ import { openBox, othersVote } from "./count";
 import { $ } from "./dom";
 import { hall } from "./doors";
 import { enter } from "./enter";
-import { LAST_CARD, type PaperText, status } from "./server";
+import { freeHall, HALLS, LAST_CARD, type PaperText, status } from "./server";
 
 enter();
 bar();
@@ -33,26 +33,16 @@ status().then(
   () => {},
 );
 
-// Halls where anyone can try everything with pretend coins. Each keeps its doors open until a visitor comes, so there
-// is nearly always a free one.
-const halls = ["/try/1", "/try/2", "/try/3"];
-const free = async () => {
-  for (const hall of halls) {
-    const now = await status(hall).catch(() => undefined);
-    const paper: PaperText | undefined = now && JSON.parse(now.paper);
-    if (now && paper?.pretend && now.tip + LAST_CARD < paper.opens) return hall;
-  }
-};
 const walks = document.querySelectorAll<HTMLButtonElement>(".walk");
-status(halls[0]).then(
+status(HALLS[0]).then(
   () => [$("#try"), ...walks].forEach((e) => (e.hidden = false)),
   () => {},
 );
 for (const walk of walks) {
   walk.addEventListener("click", async () => {
     walk.disabled = true;
-    const hall = await free();
-    if (hall) location.href = `${hall}/ballot/`;
+    const hall = await freeHall();
+    if (hall) location.href = hall;
     else $(".aside", walk.closest(".try, .invite")!).textContent = "Every hall is busy right now. Please try again in a minute.";
     walk.disabled = false;
   });

@@ -68,6 +68,19 @@ const post = (path: string, body: object) =>
   ask(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 export const status = (where = place) => json<Status>(`${where}/api/ballot`);
+
+/** Halls where anyone can try everything with pretend coins. Each keeps its doors open until a visitor has paid. */
+export const HALLS = [1, 2, 3, 4, 5, 6].map((n) => `/try/${n}`);
+
+/** A hall whose doors are open. We look from a random one on, so that two visitors rarely meet at the door. */
+export async function freeHall() {
+  const first = Math.floor(Math.random() * HALLS.length);
+  for (const hall of [...HALLS.slice(first), ...HALLS.slice(0, first)]) {
+    const now = await status(hall).catch(() => undefined);
+    const paper: PaperText | undefined = now && JSON.parse(now.paper);
+    if (now && paper?.pretend && now.tip + LAST_CARD < paper.opens) return `${hall}/ballot/`;
+  }
+}
 export const cards = () => json<PaidCard[]>(`${place}/api/cards`);
 export const file = () => bytes(`${place}/api/file`);
 export const results = () => json<Results>(`${place}/api/results`);
