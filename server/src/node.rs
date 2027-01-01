@@ -12,8 +12,8 @@ use std::{collections::BTreeMap, path::Path};
 pub trait Node: Send + Sync {
     fn call(&self, method: &str, params: Value) -> Result<Value>;
 
-    /// Every live coin as of the newest block, and that block's number.
-    fn state(&self) -> Result<(u64, BTreeMap<u32, Entry>)>;
+    /// Every live coin as of this block, or as of the newest one. None if the node can't go back that far.
+    fn state(&self, at: Option<u64>) -> Result<Option<BTreeMap<u32, Entry>>>;
 }
 
 /// Parano1d's own program, running on this computer.
@@ -50,15 +50,23 @@ impl Node for Official {
         }
     }
 
-    fn state(&self) -> Result<(u64, BTreeMap<u32, Entry>)> {
+    fn state(&self, at: Option<u64>) -> Result<Option<BTreeMap<u32, Entry>>> {
         let Some(database) = &self.database else { return problem("This needs the node's database.") };
         let txn = database.begin_ro_txn()?;
         let read = |table: &str, key: &[u8]| -> Result<Option<Vec<u8>>> { Ok(txn.get(&txn.open_table(Some(table))?, key)?) };
         let odd = || Problem("The node's database is not laid out as in Parano1d 2.1.".into());
+        // a coin is its amount, its creation number and its owner
+        let entry = |b: &[u8]| Entry {
+            coin: u128::from_le_bytes(b[..16].try_into().expect("16 bytes")),
+            owner: b[16..48].try_into().expect("32 bytes"),
+        };
         let tip = read("tip", &[0])?.ok_or_else(odd)?;
         let height = u64::from_le_bytes(*tip.first_chunk().ok_or_else(odd)?);
+        if at.is_some_and(|at| at > height) {
+            return Ok(None);
+        }
         let mut entries = BTreeMap::new();
-        // 2^24 places in segments of 2^16: a 9-byte heading, then place, amount, creation number and owner of each coin
+        // 2^24 places in segments of 2^16: a 9-byte heading, then the place of each coin and the coin
         for segment in 0..256u16 {
             let Some(bytes) = read("segments", &segment.to_le_bytes())? else { continue };
             let (heading, coins) = bytes.split_at_checked(9).ok_or_else(odd)?;
@@ -67,14 +75,28 @@ impl Node for Official {
             }
             for coin in coins.chunks_exact(50) {
                 let place = (segment as u32) << 16 | u16::from_le_bytes([coin[0], coin[1]]) as u32;
-                let entry = Entry {
-                    coin: u128::from_le_bytes(coin[2..18].try_into().expect("16 bytes")),
-                    owner: coin[18..50].try_into().expect("32 bytes"),
-                };
-                entries.insert(place, entry);
+                entries.insert(place, entry(&coin[2..]));
             }
         }
-        Ok((height, entries))
+        // The node keeps what stood in each place before each of the last 36 blocks changed it, so we can step
+        // back from the newest block: a 36-byte heading, then place and coin for each change.
+        for block in (at.unwrap_or(height) + 1..=height).rev() {
+            let Some(undo) = read("undo", &block.to_le_bytes())? else { return Ok(None) };
+            let (heading, rest) = undo.split_at_checked(36).ok_or_else(odd)?;
+            let changes = u32::from_le_bytes(heading[28..32].try_into().expect("4 bytes")) as usize * 52;
+            if heading[..8] != block.to_le_bytes() || rest.len() < changes {
+                return Err(odd());
+            }
+            for change in rest[..changes].chunks_exact(52) {
+                let (place, before) = (u32::from_le_bytes(change[..4].try_into().expect("4 bytes")), entry(&change[4..]));
+                if before == (Entry { coin: 0, owner: [0; 32] }) {
+                    entries.remove(&place);
+                } else {
+                    entries.insert(place, before);
+                }
+            }
+        }
+        Ok(Some(entries))
     }
 }
 
@@ -140,18 +162,14 @@ impl dyn Node + '_ {
         Ok(best)
     }
 
-    /// The file of these cards as of the newest block, if its number is one that counts.
-    pub fn cards(&self, paper: &crate::paper::Paper, cards: &std::collections::BTreeSet<[u8; 32]>) -> Result<Option<Cards>> {
-        if !paper.counts(self.tip()?) {
-            return Ok(None);
-        }
-        let (height, entries) = self.state()?;
-        let Some(block) = self.block(height)?.filter(|_| paper.counts(height)) else { return Ok(None) };
+    /// The file of these cards in the State after this block.
+    pub fn cards(&self, block: &Block, cards: &std::collections::BTreeSet<[u8; 32]>) -> Result<Cards> {
+        let Some(entries) = self.state(Some(block.height))? else {
+            return problem(format!("The node cannot show us the State after block {}.", block.height));
+        };
         let places: Vec<u32> = entries.iter().filter(|(_, e)| cards.contains(&e.owner)).map(|(place, _)| *place).collect();
-        match Cards::of(height, block.hash, block.root, &entries, &places) {
-            Some(file) => Ok(Some(file)),
-            None => problem("The node's database does not match its own block. Trying again with the next one."),
-        }
+        Cards::of(block.height, block.hash, block.root, &entries, &places)
+            .ok_or_else(|| Problem("The node's database does not match its own block. Trying again.".into()))
     }
 
     /// A card's terms, written out by the node itself: the form that the official wallet opens. Fails if the
@@ -204,16 +222,17 @@ mod tests {
         let node =
             Official::new(&std::env::var("NODE").expect("NODE"), Path::new(&std::env::var("DATA").expect("DATA"))).unwrap();
         let node: &dyn Node = &node;
-        // several reads while the node is working, so that some land on new blocks
-        for _ in 0..4 {
+        // the newest block, and back as far as the doors may need, while the node is working
+        for back in [0, 1, 7, 18, 34] {
             let start = std::time::Instant::now();
-            let (height, entries) = node.state().unwrap();
+            let height = node.tip().unwrap() - back;
+            let entries = node.state(Some(height)).unwrap().expect("the node keeps 36 blocks");
             let read = start.elapsed();
             let block = node.block(height).unwrap().unwrap();
             let places: Vec<u32> = entries.keys().copied().step_by(entries.len() / 300).collect();
             let file = Cards::of(height, block.hash, block.root, &entries, &places).expect("the State matches the block header");
             println!(
-                "block {height}: {} coins read in {read:?}, {} of them proved in {:?}, file {} KB",
+                "{back} back, block {height}: {} coins read in {read:?}, {} of them proved in {:?}, file {} KB",
                 entries.len(),
                 file.len(),
                 start.elapsed(),
@@ -223,11 +242,11 @@ mod tests {
             for place in places.iter().step_by(40) {
                 let (owner, held) = (entries[place].owner, node.held(&entries[place].owner).unwrap());
                 match file.find(&owner) {
-                    Some(coin) => assert!(held.is_some_and(|h| h.amount >= coin.amount)),
+                    Some(coin) => assert!(back > 0 || held.is_some_and(|h| h.amount >= coin.amount)),
                     None => assert!(entries[place].micronoid().is_none()),
                 }
             }
-            std::thread::sleep(std::time::Duration::from_secs(9));
         }
+        assert!(node.state(Some(node.tip().unwrap() - 60)).unwrap().is_none(), "older blocks are gone, and we say so");
     }
 }

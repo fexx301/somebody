@@ -127,7 +127,7 @@ fn a_whole_ballot() {
     book.cast(&hall.ballot(&last, 0, 0, 1).unwrap()).unwrap();
     // a ballot made from any other block is refused
     let (root, coin) = {
-        let (_, entries) = hall.chain.state().unwrap();
+        let entries = hall.chain.state(None).unwrap().unwrap();
         let place = *entries.iter().find(|(_, e)| e.owner == unpaid.address(&book.paper.terms)).unwrap().0;
         let (root, paths) = tree(&entries, &[place]);
         let coin = Coin { amount: 10 * NOID, creation: (entries[&place].coin >> 64) as u64, place, path: paths[0] };
@@ -152,17 +152,16 @@ fn a_whole_ballot() {
     let ballots: Vec<Vec<u8>> =
         tags.iter().map(|t| book.ballot(&hex::decode(t).unwrap().try_into().unwrap()).unwrap().unwrap()).collect();
     let node: &dyn Node = &*hall.chain;
-    let root = node.block(results.block).unwrap().unwrap().root;
-    let again = |ballots: &[Vec<u8>]| recount(&book.paper, results.block, root, ballots).unwrap();
+    let root = node.block(1_020).unwrap().unwrap().root;
+    let again = |ballots: &[Vec<u8>]| recount(&book.paper, root, ballots);
     assert_eq!(again(&ballots), (results.counts.clone(), vec![]));
-    // adding a copy, an old version and a forgery changes nothing
+    // adding a copy, an old version and a forgery changes nothing, and none of it goes unnoticed
     let stuffed = [ballots.clone(), vec![ballots[0].clone(), first.clone(), altered]].concat();
     let (counts, left_out) = again(&stuffed);
-    assert_eq!((counts, left_out.len()), (vec![vec![2, 1, 3]], 1));
+    assert_eq!((counts, left_out.len()), (vec![vec![2, 1, 3]], 3));
     // and ballots from any other block are left out
     assert_eq!(again(&[ballots.clone(), vec![other]].concat()).1.len(), 1);
-    assert_eq!(recount(&book.paper, 1_021, node.block(1_021).unwrap().unwrap().root, &ballots).unwrap().0, [[0, 0, 0]]);
-    assert!(recount(&book.paper, 1_030, root, &ballots).is_err());
+    assert_eq!(recount(&book.paper, node.block(1_021).unwrap().unwrap().root, &ballots).0, [[0, 0, 0]]);
 
     // the coins: nothing moves before block 1,070, then everything goes home, even what came too late
     hall.until(1_068);
@@ -211,7 +210,7 @@ fn the_database_joins_no_card_to_a_ballot() {
         }
     }
     for voter in &voters {
-        for table in ["cards", "ballots", "files", "paper"] {
+        for table in ["cards", "ballots", "doors", "paper"] {
             let mut q = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
             let width = q.column_count();
             let mut rows = q.query([]).unwrap();
@@ -236,16 +235,73 @@ fn the_database_joins_no_card_to_a_ballot() {
     assert_eq!(columns, ["tag", "question", "answer", "sequence", "root", "bytes"]);
 }
 
+/// Two ballots from one card with the same number and different answers: the order must not decide quietly.
+#[test]
+fn a_box_with_two_votes_from_one_card_is_wrong() {
+    let hall = Hall::open("twice");
+    let ada = hall.voter(1, 10 * NOID);
+    hall.until(1_038);
+    let (yes, no) = (hall.ballot(&ada, 0, 0, 7).unwrap(), hall.ballot(&ada, 0, 1, 7).unwrap());
+    let root = hall.book.file().unwrap().root;
+    for box_ in [[yes.clone(), no.clone()], [no, yes]] {
+        let (counts, wrong) = recount(&hall.book.paper, root, &box_);
+        assert_eq!((counts[0].iter().sum::<u64>(), wrong.len()), (1, 1));
+    }
+}
+
+/// Whoever takes our computer finds no trace of a vote that was changed.
+#[test]
+fn a_changed_vote_leaves_no_trace() {
+    let hall = Hall::open("trace");
+    let ada = hall.voter(1, 10 * NOID);
+    hall.until(1_038);
+    let (first, second) = (hall.ballot(&ada, 0, 0, 1).unwrap(), hall.ballot(&ada, 0, 1, 2).unwrap());
+    let found = |ballot: &[u8]| {
+        // past the heading, which both share: the first hash of the proof, and a piece from its middle
+        let pieces = [&ballot[88..120], &ballot[170_000..170_032]];
+        std::fs::read_dir(&hall.folder).unwrap().any(|file| {
+            let bytes = std::fs::read(file.unwrap().path()).unwrap();
+            pieces.iter().any(|piece| bytes.windows(32).any(|w| w == *piece))
+        })
+    };
+    hall.book.cast(&first).unwrap();
+    assert!(found(&first));
+    hall.book.cast(&second).unwrap();
+    assert!(found(&second) && !found(&first), "the first vote is still somewhere on disk");
+}
+
+/// The server may be away when the doors close. The node remembers that block for 36 more.
+#[test]
+fn the_doors_can_be_read_late_but_not_too_late() {
+    let hall = Hall::open("late");
+    let ada = hall.voter(1, 10 * NOID);
+    hall.until(1_010);
+    hall.chain.mine(40);
+    hall.book.look().unwrap();
+    assert_eq!(hall.book.file().unwrap().height, 1_020);
+    hall.book.cast(&hall.ballot(&ada, 0, 0, 1).unwrap()).unwrap();
+
+    let hall = Hall::open("too-late");
+    hall.voter(1, 10 * NOID);
+    hall.until(1_010);
+    hall.chain.mine(47);
+    assert!(hall.book.look().unwrap_err().0.contains("cannot show us the State after block 1020"));
+    assert!(hall.book.file().is_none() && hall.book.results().unwrap().is_none());
+}
+
 #[test]
 fn a_block_that_was_replaced_is_never_voted_from() {
     let hall = Hall::open("reorg");
     let ada = hall.voter(1, 10 * NOID);
     hall.until(1_025);
+    let old = (&*hall.chain as &dyn Node).block(1_020).unwrap().unwrap();
     hall.chain.reorganise(8);
-    hall.until(1_043);
-    assert!(hall.book.file().is_none(), "blocks 1,020 to 1,025 were replaced");
-    hall.until(1_044);
-    assert_eq!(hall.book.file().unwrap().height, 1_026);
+    hall.until(1_037);
+    assert!(hall.book.file().is_none());
+    hall.until(1_038);
+    let (file, new) = (hall.book.file().unwrap(), (&*hall.chain as &dyn Node).block(1_020).unwrap().unwrap());
+    assert_eq!((file.block, file.root), (new.hash, new.root));
+    assert_ne!(file.block, old.hash, "block 1,020 was replaced");
     hall.book.cast(&hall.ballot(&ada, 0, 0, 1).unwrap()).unwrap();
 }
 
@@ -261,6 +317,7 @@ fn small_print() {
     assert!(hall.book.cards().unwrap().is_empty());
     // starting again with the same folder carries on; another paper in the same folder is refused
     let again = Book::open(hall.book.paper.clone(), hall.chain.clone(), &hall.folder.join("ballot.sqlite")).unwrap();
+    assert!(again.register(&[1; 32], &[2; 32]).is_err(), "nobody gets a card before we know what time it is");
     again.look().unwrap();
     hall.chain.pay(card.address(&hall.book.paper.terms), 10 * NOID);
     hall.chain.mine(1);

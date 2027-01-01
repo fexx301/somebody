@@ -15,8 +15,8 @@ pub struct Pretend(Mutex<World>);
 
 struct World {
     coins: BTreeMap<u32, Entry>,
-    /// Hash, State root and time of each block since `first`.
-    blocks: Vec<([u8; 32], [u8; 32], f64)>,
+    /// Hash, State root and time of each block since `first`, and the coins as they were then.
+    blocks: Vec<([u8; 32], [u8; 32], f64, BTreeMap<u32, Entry>)>,
     first: u64,
     made: u64,
     /// Payments and returns waiting for the next block.
@@ -95,7 +95,7 @@ impl World {
         let root = tree(&self.coins, &[]).0;
         let last = self.blocks.last().map_or([0; 32], |b| b.0);
         let hash = *blake3::hash(&[&last[..], &root, &self.tip().to_le_bytes()].concat()).as_bytes();
-        self.blocks.push((hash, root, now()));
+        self.blocks.push((hash, root, now(), self.coins.clone()));
     }
 
     fn tip(&self) -> u64 {
@@ -108,7 +108,7 @@ impl Node for Pretend {
         let mut world = self.0.lock().unwrap();
         let slot = |place: u32, e: &Entry| json!({ "slot_index": place, "value": e.coin as u64, "creation_id": (e.coin >> 64) as u64, "owner": address::show(&e.owner), "empty": false });
         let block = |w: &World, height: u64| {
-            let (hash, root, time) = w.blocks.get(height.checked_sub(w.first)? as usize)?;
+            let (hash, root, time, _) = w.blocks.get(height.checked_sub(w.first)? as usize)?;
             Some(
                 json!({ "height": height, "hash": hex::encode(hash), "state_root": hex::encode(root), "timestamp": *time as u64 }),
             )
@@ -151,8 +151,11 @@ impl Node for Pretend {
         })
     }
 
-    fn state(&self) -> Result<(u64, BTreeMap<u32, Entry>)> {
+    /// Goes back 36 blocks, like the real one.
+    fn state(&self, at: Option<u64>) -> Result<Option<BTreeMap<u32, Entry>>> {
         let world = self.0.lock().unwrap();
-        Ok((world.tip(), world.coins.clone()))
+        let at = at.unwrap_or(world.tip());
+        let block = at.checked_sub(world.first).and_then(|i| world.blocks.get(i as usize));
+        Ok(block.filter(|_| at + 36 >= world.tip()).map(|b| b.3.clone()))
     }
 }

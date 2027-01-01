@@ -5,10 +5,8 @@ use serde::{Deserialize, Serialize};
 
 /// How deep a block must be before we build on it. Parano1d calls 18 final.
 pub const FINAL: u64 = 18;
-/// Everyone votes from the State of one block, where the doors close. A ballot shows which block it was made
-/// from, so with more of them it would show roughly when somebody voted. The one block is the first that the
-/// server manages to read out of this many, starting with `opens`.
-pub const DOORS: u64 = 10;
+/// Coins stay locked for at most this many blocks after the doors close, about five weeks.
+const LONGEST: u64 = 100_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,7 +18,9 @@ pub struct Text {
     pub micronoid_per_ballot: u64,
     /// With fewer cards than this, a voter's page asks again before it posts a vote that was chosen earlier.
     pub crowd: u64,
-    /// The doors close here: cards must be paid by this block. The box opens once it is final.
+    /// The doors close here: cards must be paid by this block, and everyone votes from its State. A ballot shows
+    /// which State it was made from, so with more than one it would show roughly when somebody voted, or whom
+    /// the server gave another one. The box opens once this block is final.
     pub opens: u64,
     /// The last block in which ballots are taken.
     pub closes: u64,
@@ -48,7 +48,9 @@ impl Paper {
     pub fn read(json: &str) -> Result<Self> {
         let text: Text = serde_json::from_str(json)?;
         let asks = &text.questions;
-        let fits = |s: &str, most: usize| !s.trim().is_empty() && s.chars().count() <= most;
+        // nothing that could hide or reorder words on somebody's screen
+        let odd = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        let fits = |s: &str, most: usize| !s.trim().is_empty() && s.chars().count() <= most && !s.contains(odd);
         if text.somebody != 1 {
             return problem("This paper is from another version of Somebody.");
         }
@@ -61,8 +63,13 @@ impl Paper {
         {
             return problem("Each question needs 2 to 12 answers, none of them empty or very long.");
         }
-        if text.opens.saturating_add(DOORS + FINAL) >= text.closes || text.closes >= text.ends {
-            return problem("The doors close, then people vote, then cards go home. Voting needs at least 29 blocks.");
+        if text.opens.saturating_add(FINAL) >= text.closes || text.closes >= text.ends {
+            return problem(
+                "The doors close, then people vote, then cards go home. Votes are taken from 18 blocks after the doors.",
+            );
+        }
+        if text.ends - text.opens > LONGEST {
+            return problem("This would keep coins locked for more than five weeks.");
         }
         if text.micronoid_per_ballot == 0 || text.micronoid_per_ballot > 1_000_000_000_000 {
             return problem("A ballot must cost something, and not more than a million NOID.");
@@ -74,11 +81,6 @@ impl Paper {
 
     pub fn has(&self, question: u16, answer: u16) -> bool {
         self.text.questions.get(question as usize).is_some_and(|q| (answer as usize) < q.answers.len())
-    }
-
-    /// Whether the State after this block may be the one that is voted from.
-    pub fn counts(&self, height: u64) -> bool {
-        (self.text.opens..self.text.opens + DOORS).contains(&height)
     }
 }
 
@@ -101,10 +103,11 @@ mod tests {
         let read = |t: &Text| Paper::read(&serde_json::to_string(t).unwrap());
         let paper = read(&text).unwrap();
         assert!(paper.has(0, 1) && !paper.has(0, 2) && !paper.has(1, 0));
-        assert!(paper.counts(1_000) && paper.counts(1_009) && !paper.counts(999) && !paper.counts(1_010));
-        let wrong: [fn(&mut Text); 8] = [
+        let wrong: [fn(&mut Text); 10] = [
             |t| t.ends -= 1,
-            |t| t.opens = t.closes - DOORS - FINAL,
+            |t| t.opens = t.closes - FINAL,
+            |t| t.ends = t.opens + LONGEST + 1,
+            |t| t.title = "Yes\u{202e}oN".into(),
             |t| t.micronoid_per_ballot = 0,
             |t| t.questions.clear(),
             |t| t.questions[0].answers.truncate(1),

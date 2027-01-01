@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use somebody::{address, paper::Paper};
 use somebody_proof::{state::Cards, Ballot, Card, Choice};
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
@@ -71,6 +72,25 @@ impl Program {
     }
 }
 
+/// A site and explorer that say whatever they are told to.
+fn liar(status: Value, results: Value, ballots: HashMap<String, Vec<u8>>, block: Value) -> String {
+    use axum::{extract::Path, routing::get, Json, Router};
+    let (say, found) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let app = Router::new()
+                .route("/api/ballot", get(move || async { Json(status) }))
+                .route("/api/results", get(move || async { Json(results) }))
+                .route("/api/ballots/{tag}", get(move |Path(tag): Path<String>| async move { ballots[&tag].clone() }))
+                .route("/v1/blocks/{height}", get(move || async { Json(block) }));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            say.send(format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            axum::serve(listener, app).await.unwrap();
+        })
+    });
+    found.recv().unwrap()
+}
+
 #[test]
 fn a_ballot_over_http() {
     let program = Program::start();
@@ -115,11 +135,44 @@ fn a_ballot_over_http() {
     program.until("the box to open", || program.ask("/api/results", None, false).0 == 200);
     assert_eq!(program.get("/api/results")["counts"], json!([[2, 1, 0, 0]]));
     let explorer = format!("{}/api/pretend", program.url);
-    let recount =
-        |explorer: &str| Command::new(PROGRAM).args(["recount", &program.url, "--explorer", explorer]).output().unwrap();
-    let counted = recount(&explorer);
-    let said = String::from_utf8_lossy(&counted.stdout).into_owned();
-    assert!(counted.status.success() && said.contains("3 ballots checked here. This matches the site."), "{said}");
+    let recount = |link: &str, explorer: &str| {
+        let run = Command::new(PROGRAM).args(["recount", link, "--explorer", explorer]).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&[run.stdout, run.stderr].concat()).into_owned())
+    };
+    let link = format!("{}/ballot/#{}", program.url, &hex::encode(paper.terms.hash)[..16]);
+    let (fine, said) = recount(&link, &explorer);
+    assert!(fine && said.contains("3 ballots checked here. This matches the site."), "{said}");
+    let (fine, said) = recount(&format!("{}/ballot/#0123456789abcdef", program.url), &explorer);
+    assert!(!fine && said.contains("NOT the ballot"), "{said}");
+
+    // sites that lie, and one explorer that answers with another block
+    let (status, results) = (program.get("/api/ballot"), program.get("/api/results"));
+    let tags: Vec<String> = results["ballots"].as_array().unwrap().iter().map(|b| b["tag"].as_str().unwrap().into()).collect();
+    let files: Vec<Vec<u8>> = tags.iter().map(|t| program.ask(&format!("/api/ballots/{t}"), None, false).1).collect();
+    let block: Value = program.get(&format!("/api/pretend/v1/blocks/{}", paper.text.opens));
+    let lie = |change: &dyn Fn(&mut Value, &mut Vec<Vec<u8>>, &mut Value)| {
+        let (mut results, mut files, mut block) = (results.clone(), files.clone(), block.clone());
+        change(&mut results, &mut files, &mut block);
+        let site = liar(status.clone(), results, tags.iter().cloned().zip(files).collect(), block);
+        recount(&site, &site)
+    };
+    let (fine, said) = lie(&|_, _, _| ());
+    assert!(fine, "told honestly, the same answers pass: {said}");
+    let lies: [(&str, &dyn Fn(&mut Value, &mut Vec<Vec<u8>>, &mut Value)); 6] = [
+        ("a vote listed twice", &|r, _, _| {
+            let twice = r["ballots"][0].clone();
+            r["ballots"].as_array_mut().unwrap().push(twice);
+        }),
+        ("one ballot sent for another", &|_, files, _| files[1] = files[0].clone()),
+        ("no list of ballots", &|r, _, _| *r = json!({ "counts": [[0, 0, 0, 0]] })),
+        ("an answer that isn't the one in the ballot", &|r, _, _| r["ballots"][0]["answer"] = json!(3)),
+        ("another total", &|r, _, _| r["counts"][0][0] = json!(5)),
+        ("another block", &|_, _, block| block["height"] = json!(99_999)),
+    ];
+    for (name, change) in lies {
+        let (fine, said) = lie(change);
+        assert!(!fine, "{name} was not noticed: {said}");
+    }
 
     // and the coins come home by themselves
     program.until("every card home", || program.get("/api/cards").as_array().unwrap().iter().all(|c| c["home_again"] == true));

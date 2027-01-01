@@ -2,7 +2,7 @@
 
 use somebody::{
     address,
-    book::{recount, Book},
+    book::{recount, Book, Counted, Results},
     node::{Node, Official},
     paper::{Paper, Question, Text},
     pretend::Pretend,
@@ -26,8 +26,10 @@ somebody: a secret ballot for NOID holders
   somebody paper FILE
       Checks a ballot paper and prints its hash.
 
-  somebody recount SITE [--explorer URL]
-      Downloads every ballot and counts again on this computer. The State root comes from the explorer, not from the site.
+  somebody recount LINK [--explorer URL]
+      Downloads every ballot and counts again on this computer. The State root comes from the explorer, not from
+      the site. Use the whole link to the ballot: its last part names the paper, and the count fails if the site
+      holds another one.
 
   somebody home SITE --node URL
       Sends every finished card home from your own node, whose wallet must hold the published key. Anyone may do
@@ -58,7 +60,7 @@ fn main() -> ExitCode {
             Ok(())
         }),
         Some("recount") => {
-            first().and_then(|site| count_again(&site, &option("--explorer").unwrap_or("https://api.noidium.com".into())))
+            first().and_then(|link| count_again(&link, &option("--explorer").unwrap_or("https://api.noidium.com".into())))
         }
         Some("home") => first().and_then(|site| home(&site, &need("--node")?)),
         _ => {
@@ -161,7 +163,10 @@ fn company(book: &Book, chain: &Pretend, voters: u8, pace: Duration) -> Result<(
     for (i, card) in cards.iter().enumerate() {
         let Some(coin) = file.find(&card.address(&terms)) else { continue };
         for (question, q) in book.paper.text.questions.iter().enumerate() {
-            let choice = Choice { question: question as u16, answer: (i % q.answers.len()) as u16, sequence: 1 };
+            // any number will do, as long as it is another one each time
+            let number = blake3::hash(&[i as u8, question as u8]).as_bytes()[..4].try_into().expect("4 bytes");
+            let sequence = u32::from_le_bytes(number) >> 1;
+            let choice = Choice { question: question as u16, answer: (i % q.answers.len()) as u16, sequence };
             book.cast(&Ballot::cast(&terms, card, &coin, &file.root, 0, choice)?.to_bytes())?;
         }
     }
@@ -178,30 +183,48 @@ fn get<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
         .read_json()?)
 }
 
-fn count_again(site: &str, explorer: &str) -> Result<()> {
-    let site = site.trim_end_matches('/');
+fn count_again(link: &str, explorer: &str) -> Result<()> {
+    let (site, name) = link.split_once('#').unwrap_or((link, ""));
+    let site = site.trim_end_matches('/').trim_end_matches("/ballot");
     let status: serde_json::Value = get(&format!("{site}/api/ballot"))?;
     let paper = Paper::read(status["paper"].as_str().unwrap_or(""))?;
-    println!("{}\nPaper {}", paper.text.title, hex::encode(paper.terms.hash));
-    let results: serde_json::Value = get(&format!("{site}/api/results"))?;
-    let height = results["block"].as_u64().unwrap_or(0);
+    let hash = hex::encode(paper.terms.hash);
+    println!("{}\nPaper {hash}", paper.text.title);
+    if !hash.starts_with(name) {
+        return problem("This is NOT the ballot that your link names.");
+    }
+    let results: Results = get(&format!("{site}/api/results"))?;
+    let height = paper.text.opens;
     let found: serde_json::Value = get(&format!("{explorer}/v1/blocks/{height}"))?;
+    if found["height"] != height {
+        return problem(format!("The explorer at {explorer} did not answer with block {height}."));
+    }
     let mut root = [0; 32];
     hex::decode_to_slice(found["state_root"].as_str().unwrap_or(""), &mut root)?;
     println!("Block {height} looked up at {explorer}");
     let mut ballots = vec![];
-    for b in results["ballots"].as_array().into_iter().flatten() {
-        let url = format!("{site}/api/ballots/{}", b["tag"].as_str().unwrap_or(""));
-        ballots.push(ureq::get(&url).call()?.body_mut().read_to_vec()?);
+    for listed in &results.ballots {
+        let mut tag = [0; 32];
+        hex::decode_to_slice(&listed.tag, &mut tag)?;
+        let url = format!("{site}/api/ballots/{}", hex::encode(tag));
+        ballots.push(ureq::get(&url).call()?.body_mut().with_config().limit(400_000).read_to_vec()?);
     }
-    let (counts, left_out) = recount(&paper, height, root, &ballots)?;
-    left_out.iter().for_each(|why| println!("Left out: {why}"));
+    let (counts, mut left_out) = recount(&paper, root, &ballots);
+    for (listed, bytes) in results.ballots.iter().zip(&ballots) {
+        let sent = Ballot::from_bytes(bytes).ok().map(|b| {
+            let Choice { question, answer, sequence } = b.choice;
+            Counted { tag: hex::encode(b.tag), question, answer, sequence }
+        });
+        if sent.as_ref() != Some(listed) {
+            left_out.push(format!("the site lists ballot {} but sends something else", listed.tag));
+        }
+    }
+    left_out.iter().for_each(|why| println!("Wrong: {why}"));
     for (question, votes) in paper.text.questions.iter().zip(&counts) {
         println!("\n{}", question.ask);
         question.answers.iter().zip(votes).for_each(|(answer, n)| println!("{n:>6}  {answer}"));
     }
-    let theirs: Vec<Vec<u64>> = serde_json::from_value(results["counts"].clone())?;
-    if theirs != counts || !left_out.is_empty() {
+    if results.counts != counts || !left_out.is_empty() {
         return problem("\nThis does NOT match what the site says.");
     }
     println!("\n{} ballots checked here. This matches the site.", ballots.len());
