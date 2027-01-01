@@ -36,9 +36,10 @@ A ballot is 339 KB. On an M4 Pro it takes 0.17 s to make and 0.11 s to check; in
 
 ## Why a false ballot fails
 
-- **Columns.** A cheat must have all 160 opened columns land where its lie does not show. That is at most a 0.5625 share of them: (16,384 + 2,048) / 2 of 16,384. So about 2^-133.
+- **Columns.** A cheat must have all 160 opened columns land where its lie does not show. That is at most a 0.5625 share of them: (16,384 + 2,048) / 2 of 16,384. So about 2^-133. This share is not in the Ligero paper, whose own bound would only give about 2^-80. It rests on the newer result in the next line.
 - **Random questions.** The weakest step is the test that all rows are close to polynomials, whose known error is the number of points over the size of the field: 2^14 / 2^128 = 2^-114 ([Ben-Sasson and others, 2020](https://eprint.iacr.org/2020/654)).
-- **No interaction.** The questions come from a hash, so a cheat can try again. Each try costs hashing work, and the chance per try is the sum above: **about 2^114 tries.** A large quantum computer could search in about 2^57 steps, each one a whole proof, and would have to finish before the box closes. Secrecy has to last much longer, and doesn't depend on this number.
+- **The masks of the last two answers are never tested for being polynomials.** They don't have to be. They are fixed before the questions are known, so at most one false answer can fit them, and a random question hits it with a chance of 2^-128.
+- **No interaction.** The questions come from a hash, so a cheat can try again, and a try costs only about a dozen hashes, not a whole proof. The chance per try is the sum above: **about 2^114 tries.** A large quantum computer could search in roughly 2^57 steps. A voter would have to finish before the box closes. Whoever runs the server would have until the ballots are published.
 
 ## Why it says nothing else
 
@@ -46,24 +47,24 @@ A ballot is 339 KB. On an M4 Pro it takes 0.17 s to make and 0.11 s to check; in
 - The three answers are covered by masks that are uniform apart from what an honest answer must satisfy anyway.
 - Each column is hashed with its own random value, so unopened columns cannot be guessed.
 - The tag is a hash of a 256-bit secret. Without it, tags for different questions look unrelated.
-- One test makes everything a ballot opens from random numbers alone, for a card that doesn't exist, by choosing the questions first. A real ballot's numbers are spread in the same way, so they say nothing more.
-- Another checks that none of these numbers ever turns up twice, in ballots made by our program and by Chrome. A forgotten mask would show there.
+- So whoever may choose the questions first could make the same kind of numbers without any card. One test does that for a card that doesn't exist. It shows one example; that real numbers are spread in exactly the same way follows from the points above.
+- Another test checks that none of these numbers ever turns up twice, in ballots made by our program and by Chrome. It would notice a mask that is missing or used again, but not every possible mistake.
 
-Nothing is encrypted, so there is no key that could open a ballot later.
+Nothing is encrypted, so there is no one key that opens everybody's ballots, now or later. Each card does have a secret of its own, its seat. Whoever could work it out from its public half would find that card's votes, even years later. That takes about 2^256 tries, or 2^128 on a large quantum computer, unless a weakness turns up in Poseidon2b, the hash that Parano1d itself is built on.
 
 ## What a published ballot shows
 
 | It shows | So we made sure that |
 |---|---|
-| Which block it was made from | Everyone votes from the same block, the one where the doors closed. Otherwise a ballot would show roughly when it was cast, and "I just voted" would give an answer away. A ballot from any other block is not counted. |
-| Its sequence number | Numbers start anywhere and rise by any amount, so they don't show whose vote was changed. |
+| Which block it was made from | Everyone votes from one block, and the paper names it. Otherwise a ballot would show roughly when it was cast, and "I just voted" would give an answer away. A server could also give one visitor another block and recognise them by it. A ballot from any other block is not counted. |
+| Its sequence number | Each ballot has a number of its own. It starts anywhere and goes up by one when the vote is changed. So numbers don't show whose vote was changed, or which ballots belong to one card. |
 | Its tag and answer | Ballots are published only after the vote, in order of tag. |
 
-A lying server could also pretend that the crowd is bigger than it is. So each voter's browser works out every listed card from its seat and return address, and looks for it in that block's State. The number on the screen is the number it found.
+A lying server could also pretend that the crowd is bigger than it is. So each voter's browser works out every listed card from its seat and return address, and looks for it in that block's State. The number on the screen is the number it found. If a voter's own card is missing from that list, the page never votes with it again. Otherwise a server could leave cards off on purpose and watch who comes back.
 
 ## What we attacked, and what broke
 
-On 1 January we went through all of it as an attacker would.
+On 1 January we went through all of it as an attacker would, twice.
 
 | We tried to | Result |
 |---|---|
@@ -72,7 +73,12 @@ On 1 January we went through all of it as an attacker would.
 | Find a mask that is missing or used twice | None |
 | Tell when a ballot was made | **It worked.** Ballots named different blocks. Now everyone votes from one |
 | Tell whose vote was changed | **It worked.** Ballots were numbered 1, 2, 3. Now numbers start anywhere |
+| Tell which ballots belong to one card | **It worked.** They shared one number, which could give a large card away. Now each has its own |
+| Recognise one visitor by the block they were given | **It worked**, with ten blocks to choose from. Now the paper names one |
+| Find out which card a visitor holds by leaving it off the list | **It worked.** Now the page refuses to go on |
+| Find a vote that was changed on the server's disk | **It worked.** The database kept it in a side file for a while. Now it is wiped at once |
 | Show voters a crowd that isn't there | **It worked.** The page believed the server. Now the browser counts for itself |
+| Publish a wrong box: a vote twice, one sent for another, none at all, other totals | **Some of it got past our own recount.** Now each is a test that must fail |
 | Stop a card from voting or coming home, with a token record or dust | **It worked.** Both are ignored now |
 | Match a card and a vote by connection | **It works for whoever runs the server.** A voter can avoid it by using another connection |
 
@@ -80,7 +86,8 @@ These are our own attacks. They don't replace a review by someone else.
 
 ## What this does not cover
 
-- **The proof speaks about one State root.** Whoever counts must look that root up themselves, accept no other, and keep one ballot per tag.
+- **The proof speaks about one State root.** Whoever counts must look that root up themselves, for the block that the paper names, accept no other, and take one ballot per tag.
+- **When the box was closed.** Nothing on the chain says which ballots were in it at that moment. Voters can check their own, and everybody can keep a copy once it is published.
 - **A crowd is still needed.** The proof hides a card among the cards in that State. With few cards, or a unanimous result, the result itself gives people away.
 - **Connections.** Whoever runs the server sees which connection takes a card and which one sends a ballot. Ours writes neither down, but nobody can check that. A card can be saved and opened on another connection: after it is made, the page never tells the server which card it holds.
 - **The page itself.** It comes from the same server. To trust only code you have read, run it from source: `BALLOT=https://the-ballot-site npm run dev` in `site/`.
