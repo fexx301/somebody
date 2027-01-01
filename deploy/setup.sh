@@ -68,7 +68,7 @@ if [ ! -f $home/published-wallet ]; then
 fi
 systemctl enable --now parano1d
 systemctl is-active --quiet somebody-ballot && systemctl restart somebody-ballot || { systemctl enable somebody; systemctl restart somebody; }
-systemctl enable somebody-try@1 somebody-try@2 somebody-try@3
-systemctl restart somebody-try@1 somebody-try@2 somebody-try@3
+systemctl enable somebody-try@{1..6}
+systemctl restart somebody-try@{1..6}
 systemctl restart caddy
 echo "done: https://$domain"

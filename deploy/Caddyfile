@@ -31,6 +31,15 @@
 	handle_path /try/3/* {
 		reverse_proxy 127.0.0.1:8093
 	}
+	handle_path /try/4/* {
+		reverse_proxy 127.0.0.1:8094
+	}
+	handle_path /try/5/* {
+		reverse_proxy 127.0.0.1:8095
+	}
+	handle_path /try/6/* {
+		reverse_proxy 127.0.0.1:8096
+	}
 	# ballots of other projects, prepared by host.sh
 	import /etc/caddy/ballots/*
 	handle {
