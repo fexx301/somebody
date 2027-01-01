@@ -99,7 +99,11 @@ cargo build --release
 ./target/release/somebody rehearse --site site/dist
 ```
 
-Open the address it prints for a whole live ballot of your own. Three more checks walk through the site in Chrome: `node check.mjs`, `node check-live.mjs` and `node check-try.mjs`, all in `site/`.
+Open the address it prints for a whole live ballot of your own. Three more checks walk through the site in Chrome: `node check.mjs`, `node check-live.mjs` and `node check-try.mjs`, all in `site/`. And this lets 200 people vote in the same second:
+
+```sh
+VOTERS=200 cargo test --release -p somebody --test crowd -- --ignored --nocapture
+```
 
 **Count a real ballot again on your own computer.** The program checks every proof against a public explorer, not against our server:
 
