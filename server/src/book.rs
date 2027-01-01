@@ -67,8 +67,6 @@ pub struct Card {
 
 #[derive(Serialize)]
 pub struct Status {
-    /// Pretend coins on a pretend chain.
-    pub rehearsal: bool,
     pub paper: String,
     pub hash: String,
     pub tip: u64,
@@ -287,7 +285,6 @@ impl Book {
         let (cards, ballots) = (count("cards WHERE paid IS NOT NULL")?, count("ballots")?);
         let now = self.now.lock().unwrap();
         Ok(Status {
-            rehearsal: false,
             paper: self.paper.json.clone(),
             hash: hex::encode(self.paper.terms.hash),
             tip: now.tip,

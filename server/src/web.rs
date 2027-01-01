@@ -128,8 +128,7 @@ async fn not_too_many(
 }
 
 async fn status(State(app): State<Arc<App>>) -> Result<Response, Problem> {
-    let status = crate::book::Status { rehearsal: app.pretend.is_some(), ..app.book.status()? };
-    Ok(Json(status).into_response())
+    Ok(Json(app.book.status()?).into_response())
 }
 
 async fn cards(State(app): State<Arc<App>>) -> Result<Response, Problem> {

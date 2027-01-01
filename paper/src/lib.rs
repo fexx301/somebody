@@ -41,6 +41,10 @@ const LONGEST: u64 = 100_000;
 pub struct Text {
     /// Always 1.
     pub somebody: u8,
+    /// A rehearsal with pretend coins on a pretend chain. This is part of the paper, and the link names the paper,
+    /// so a server can neither pass a rehearsal off as real nor turn a real ballot into one later.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pretend: bool,
     pub title: String,
     pub questions: Vec<Question>,
     pub micronoid_per_ballot: u64,
@@ -122,6 +126,7 @@ mod tests {
     fn papers_must_make_sense() {
         let text = Text {
             somebody: 1,
+            pretend: false,
             title: "First ballot".into(),
             questions: vec![Question { ask: "What next?".into(), answers: vec!["This".into(), "That".into()] }],
             micronoid_per_ballot: 10_000_000,
@@ -164,6 +169,9 @@ mod tests {
             let other = paper.json.replace(from, to);
             assert!(other != paper.json && Paper::read(&other).is_err(), "{other}");
         }
+        // a rehearsal is a different ballot, and only says so if it is one
+        let rehearsal = Paper::read(&paper.json.replace(r#"{"somebody":1,"#, r#"{"somebody":1,"pretend":true,"#)).unwrap();
+        assert!(rehearsal.text.pretend && rehearsal.terms.hash != paper.terms.hash && !paper.json.contains("pretend"));
         // one different letter is a different ballot
         let other = Paper::read(&paper.json.replace("This", "this")).unwrap();
         assert_ne!(other.terms.hash, paper.terms.hash);

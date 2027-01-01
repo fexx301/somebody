@@ -37,6 +37,7 @@ impl Hall {
         std::fs::create_dir_all(&folder).unwrap();
         let mut text = Text {
             somebody: 1,
+            pretend: true,
             title: "Rehearsal".into(),
             questions: vec![Question { ask: "What next?".into(), answers: vec!["This".into(), "That".into(), "Neither".into()] }],
             micronoid_per_ballot: 10 * NOID,

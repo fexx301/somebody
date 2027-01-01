@@ -4,7 +4,6 @@
 export const LAST_CARD = 4;
 
 export interface Status {
-  rehearsal: boolean;
   paper: string;
   hash: string;
   tip: number;
@@ -18,6 +17,8 @@ export interface Status {
 
 /** A ballot paper that the browser library has already judged, with the same rules as the server. */
 export interface PaperText {
+  /** A rehearsal with pretend coins. The link names the paper, so a server can't change this on its own. */
+  pretend?: boolean;
   title: string;
   questions: { ask: string; answers: string[] }[];
   micronoid_per_ballot: number;
@@ -81,13 +82,13 @@ export const register = async (home: string, seat: string): Promise<{ address: s
   (await post("/api/cards", { home, seat })).json();
 export const pretendToPay = (address: string, micronoid: number) => post("/api/pretend", { address, micronoid });
 
-/** Where a public block explorer describes a block. */
-export const explained = (rehearsal: boolean, height: number) =>
-  `${rehearsal ? "/api/pretend" : "https://api.noidium.com"}/v1/blocks/${height}`;
+/** Where a public block explorer describes a block. Only a rehearsal may use the server's own. */
+export const explained = (paper: PaperText, height: number) =>
+  `${paper.pretend === true ? "/api/pretend" : "https://api.noidium.com"}/v1/blocks/${height}`;
 
 /** What it says, so that nobody has to take our word for a block. */
-export async function explorer(rehearsal: boolean, height: number): Promise<{ hash: string; state_root: string }> {
-  const reply = await fetch(explained(rehearsal, height)).catch(() => undefined);
+export async function explorer(paper: PaperText, height: number): Promise<{ hash: string; state_root: string }> {
+  const reply = await fetch(explained(paper, height)).catch(() => undefined);
   const block = reply?.ok && (await reply.json().catch(() => null));
   if (!block) throw new Error("We can’t reach the public block explorer, so we can’t check the block. We’ll keep trying.");
   if (block.height !== height || ![block.hash, block.state_root].every((h) => /^[0-9a-f]{64}$/.test(h))) {

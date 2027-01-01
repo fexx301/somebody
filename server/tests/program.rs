@@ -108,6 +108,13 @@ fn a_ballot_over_http() {
     let paper = Paper::read(program.get("/api/ballot")["paper"].as_str().unwrap()).unwrap();
     assert_eq!(program.get("/api/ballot")["hash"], hex::encode(paper.terms.hash));
 
+    // a rehearsal says so in its paper, and can't be run with real coins
+    assert!(paper.text.pretend);
+    let file = std::env::temp_dir().join(format!("somebody-paper-{}.json", std::process::id()));
+    std::fs::write(&file, &paper.json).unwrap();
+    let run = Command::new(PROGRAM).args(["serve", "--node", "http://127.0.0.1:1", "--paper"]).arg(&file).output().unwrap();
+    assert!(!run.status.success() && String::from_utf8_lossy(&run.stderr).contains("for a rehearsal"));
+
     // three voters take a card and pay for it
     let voters: Vec<Card> = (1..=3u8).map(|n| Card { seat: [n; 32], home: [50 + n; 32] }).collect();
     for voter in &voters {

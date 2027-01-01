@@ -183,7 +183,7 @@ async function prepare() {
     const view = new DataView(found.buffer, found.byteOffset);
     const [height, amount, crowd, allVotes] = [0, 72, 80, 88].map((at) => Number(view.getBigUint64(at, true)));
     // The explorer must also know the block that makes this one final, whatever our server says.
-    const [theirs] = await Promise.all([paper.opens, paper.opens + FINAL].map((h) => server.explorer(status.rehearsal, h)));
+    const [theirs] = await Promise.all([paper.opens, paper.opens + FINAL].map((h) => server.explorer(paper, h)));
     // the paper names the block, so that nobody can be given another one and be recognised by it
     if (height !== paper.opens || theirs.hash !== hex(found.slice(8, 40)) || theirs.state_root !== hex(found.slice(40, 72))) {
       throw new Error("The server gave us a block that isn’t the right one. Please don’t vote, and tell us what you saw.");
@@ -326,7 +326,7 @@ function pay(same: boolean) {
     `Send ${noid(paper.micronoid_per_ballot)} to your card.`,
     `From any wallet, as a normal payment. This page notices when it arrives, usually within a minute or two. The doors close ${when(paper.opens)}.`,
     row(copy, second("Save my card", saveCard)),
-    ...(status.rehearsal ? [row(pretend)] : []),
+    ...(paper.pretend ? [row(pretend)] : []),
     note("Save your card first, and keep the file private: whoever has it can vote with your card, and see how it voted. It can’t move your coins. This browser keeps a copy too."),
     row(quiet("Check it in the official wallet", saveSlip)),
     note("That downloads a return slip. In the Parano1d wallet, choose Contracts, then Open file, and see for yourself where the coins can go."),
@@ -547,7 +547,7 @@ function facts() {
   cast.textContent = number(status.ballots);
   const link = $<HTMLAnchorElement>("a", from);
   link.textContent = number(paper.opens);
-  link.href = server.explained(status.rehearsal, paper.opens);
+  link.href = server.explained(paper, paper.opens);
   home.textContent = `${number(cards.filter((c) => c.home_again).length)} of ${number(cards.length)}`;
   $("code", command).textContent = `somebody recount "${location.href}"`;
   $("#facts").replaceChildren(list);
@@ -614,7 +614,7 @@ async function openBox() {
 async function countAgain(found: server.Results, line: (q: number, a: number) => HTMLElement, mine: Set<string>) {
   const said = $("#count-status");
   said.textContent = "Looking up the block";
-  const root = unhex((await server.explorer(status.rehearsal, paper.opens)).state_root);
+  const root = unhex((await server.explorer(paper, paper.opens)).state_root);
   document.querySelectorAll("#tallies .slips").forEach((s) => s.replaceChildren());
   document.querySelectorAll<HTMLOutputElement>("#tallies output").forEach((o) => (o.value = "0"));
   const seen = new Map<string, { answer: number; sequence: number }>();
@@ -667,6 +667,7 @@ async function begin() {
   workers = pool([open]);
   const name = hex(await workers.need(open, { only: 0 }));
   paper = JSON.parse(status.paper);
+  $("#pretend").hidden = !paper.pretend;
   const wanted = location.hash.slice(1);
   if (name !== status.hash || (wanted && !name.startsWith(wanted))) {
     say("This isn’t the ballot your link names.", "The questions or dates have been changed, or the link is for an older ballot. Please don’t vote here.");

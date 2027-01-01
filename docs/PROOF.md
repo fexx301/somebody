@@ -79,6 +79,7 @@ On 1 January we went through all of it as an attacker would, twice.
 | Find a vote that was changed on the server's disk | **It worked.** The database kept it in a side file for a while. Now that file is emptied at once, or with the next block if somebody is reading it just then |
 | Show voters a crowd that isn't there | **It worked.** The page believed the server. Now the browser counts for itself |
 | Publish a wrong box: a vote twice, one sent for another, none at all, other totals | **Some of it got past our own recount.** Now each is a test that must fail |
+| Call a real ballot a rehearsal, so that the page asks the server itself about blocks | **It worked.** Now the paper says so, and the link names the paper |
 | Show the browser a paper that our server would refuse | **It worked.** The page had its own, looser rules. Now both use the same code |
 | Stop a card from voting or coming home, with a token record or dust | **It worked.** Both are ignored now |
 | Match a card and a vote by connection | **It works for whoever runs the server.** A voter can avoid it by using another connection |

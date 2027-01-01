@@ -1,7 +1,7 @@
 // Eight people, ten pretend ones and a whole ballot on a pretend chain, each person in their own Chrome, against
 // the real server. At the same time, in another hall, somebody votes alone.
 // node check-live.mjs [folder for screenshots] [width] [height]. Needs `cargo build --release -p somebody`.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -256,6 +256,7 @@ try {
   }
   const verdict = (p) => p.page.$eval("#count-status", (e) => e.textContent);
   for (const p of all) expect("the recount says that it matches", (await verdict(p)).startsWith("Your count matches the published one."));
+  for (const p of all) expect("a rehearsal says so, to the end", await p.page.$eval("#pretend", (e) => e.getBoundingClientRect().bottom === innerHeight && e.textContent.includes("pretend")));
   const facts = await eve.page.$$eval("#facts dd", (every) => every.map((e) => e.textContent.trim()));
   expect(`the record is right for someone who never took a card: ${facts.slice(0, 3)}`, facts[0] === "15, with 19 votes" && facts[1] === "18" && facts[2] === "500,040");
   const block = await eve.page.$eval("#facts a", (a) => fetch(a.href).then((r) => r.json()));
@@ -327,6 +328,34 @@ try {
       expect("Ben is told that his vote is missing, without pressing anything", (await verdict(ben)).startsWith("Your own vote is missing"));
       expect("and can still count", await ben.page.$eval("#count-start", (e) => e.offsetParent !== null));
     }),
+    (async () => {
+      // A server that serves the same box as a real ballot. The page must ask the public explorer, which knows no such
+      // block, and never the server itself. A link that names the paper doesn't even get that far.
+      const told = await (await fetch(`${url}/api/ballot`)).json();
+      const real = told.paper.replace(`"pretend":true,`, "");
+      const file = join(downloads, "real.json");
+      writeFileSync(file, real);
+      const hash = execFileSync("../target/release/somebody", ["paper", file]).toString().trim().split("\n")[1];
+      fay.page.removeAllListeners("request");
+      await fay.page.setRequestInterception(true);
+      const asked = [];
+      fay.page.on("request", (r) => {
+        if (r.url().includes("/v1/blocks/")) asked.push(r.url());
+        if (r.url().startsWith("https://api.noidium.com/")) return r.respond({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "" });
+        if (!r.url().endsWith("/api/ballot")) return r.continue();
+        r.respond({ contentType: "application/json", body: JSON.stringify({ ...told, rehearsal: true, paper: real, hash }) });
+      });
+      await fay.page.goto("about:blank");
+      await fay.visit();
+      await fay.until("The box is open.");
+      expect("a real ballot isn’t called a rehearsal", await fay.page.$eval("#pretend", (e) => e.hidden));
+      await fay.press("Count them yourself");
+      await fay.page.waitForFunction(() => /public block explorer/.test(document.querySelector("#count-status").textContent), { timeout: 20000 });
+      expect(`only the public explorer is asked: ${asked}`, asked.length > 0 && asked.every((u) => u.startsWith("https://api.noidium.com/")));
+      await fay.page.goto("about:blank");
+      await fay.visit(`/ballot/#${told.hash.slice(0, 16)}`);
+      await fay.until("This isn’t the ballot your link names.");
+    })(),
     lie(phone, (told) => ([told.ballots[0].sequence, told.ballots[1].sequence] = [told.ballots[1].sequence, told.ballots[0].sequence])).then(async () => {
       await phone.press("Count them yourself");
       await phone.page.waitForFunction(() => /did not pass/.test(document.querySelector("#count-status").textContent), { timeout: 20000 });

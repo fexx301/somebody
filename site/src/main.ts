@@ -24,7 +24,7 @@ status().then(
     const way = $<HTMLAnchorElement>("#way-in");
     way.href = `/ballot/#${now.hash.slice(0, 16)}`;
     way.textContent = over ? "See the count" : now.tip + LAST_CARD < paper.opens ? "Take a card" : "Go to the ballot";
-    $("#way-in-note").textContent = `${over ? "The last ballot asked" : "Now asking"}: ${paper.questions[0].ask}`;
+    $("#way-in-note").textContent = `${paper.pretend ? "A rehearsal with pretend coins asks" : over ? "The last ballot asked" : "Now asking"}: ${paper.questions[0].ask}`;
   },
   () => {},
 );

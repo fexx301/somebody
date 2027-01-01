@@ -1438,6 +1438,24 @@ h2[tabindex]:focus {
   color: var(--pillar);
 }
 
+/* Stays in sight for as long as the coins are pretend. */
+.pretend {
+  position: fixed;
+  z-index: 5;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 11px var(--edge);
+  background: var(--paper-back);
+  color: var(--ink);
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+body:has(.pretend:not([hidden])) {
+  padding-bottom: 46px;
+}
+
 .unseen {
   position: absolute;
   width: 1px;

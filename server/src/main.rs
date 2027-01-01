@@ -49,6 +49,9 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("serve") => (|| {
             let paper = Paper::read(&std::fs::read_to_string(need("--paper")?)?)?;
+            if paper.text.pretend {
+                return problem("This paper is for a rehearsal. Real coins need a real one.");
+            }
             let node = Arc::new(Official::new(&need("--node")?, &PathBuf::from(need("--node-data")?))?);
             let book = open(paper, node, need("--folder")?.into())?;
             serve(book, None, &option, args.iter().any(|a| a == "--send-home"))
@@ -119,6 +122,7 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>) -> Result<()> {
     let start = 500_000;
     let text = Text {
         somebody: 1,
+        pretend: true,
         title: "Rehearsal".into(),
         questions: vec![Question {
             ask: "What should Parano1d build next?".into(),
@@ -199,6 +203,9 @@ fn count_again(link: &str, explorer: &str) -> Result<()> {
     let paper = Paper::read(status["paper"].as_str().unwrap_or(""))?;
     let hash = hex::encode(paper.terms.hash);
     println!("{}\nPaper {hash}", paper.text.title);
+    if paper.text.pretend {
+        println!("This was a rehearsal with pretend coins.");
+    }
     match name.len() {
         0 => println!("Your link doesn't name a ballot, so this checks whichever one the site shows."),
         16.. if hash.starts_with(&name) => {}
