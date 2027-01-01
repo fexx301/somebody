@@ -133,8 +133,8 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>, wait: bool) -> Result<()> {
     let pace: f64 = option("--seconds-per-block").unwrap_or(if wait { "1" } else { "2" }.into()).parse()?;
     let voters: u8 = option("--voters").unwrap_or("11".into()).parse()?;
     // a different paper each time, so that a visitor's browser doesn't take this ballot for the one before
-    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let start = if wait { 1_000_000 + seconds % 1_000_000_000 } else { 500_000 };
+    let moment = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    let start = if wait { 1_000_000 + moment % 1_000_000_000_000 } else { 500_000 };
     let (ask, answers): (&str, &[&str]) = if wait {
         ("Who ate the last biscuit?", &["Me", "Not me", "I saw nothing"])
     } else {
