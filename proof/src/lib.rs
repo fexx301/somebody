@@ -14,6 +14,7 @@ mod chain;
 mod circuit;
 mod fft;
 mod field;
+pub mod state;
 #[cfg(test)]
 mod tests;
 
@@ -161,10 +162,9 @@ impl Ballot {
             return Err(Error::CardNotFound);
         }
         let witness = witness(card, coin, nth);
-        let chain = Chain::new();
+        let tag = tag_of(paper, &card.seat, choice.question, nth);
         let context = context(paper, choice.question);
-        let tag = join(chain.tag(&mut Plain, &witness.secret, &context, &number(nth as u128)));
-        let circuit = argument::fill(circuit::ballot(&chain, paper, root, &tag, &context, &witness));
+        let circuit = argument::fill(circuit::ballot(&Chain::new(), paper, root, &tag, &context, &witness));
         if !circuit.holds() {
             return Err(Error::Refused("this card cannot make that ballot"));
         }
@@ -187,6 +187,31 @@ impl Ballot {
         let circuit = circuit::ballot(&Chain::new(), paper, &self.root, &self.tag, &context, &Witness::blank());
         let statement = statement(paper, &self.root, &self.tag, &self.choice);
         argument::verify(&argument::fill(circuit), &statement, &self.proof).map_err(Error::Refused)
+    }
+
+    /// A cheat's version of [`Ballot::cast`], for the practice page: it never checks whether the ballot is
+    /// allowed, and it can claim any tag. Nothing that counts ballots behaves differently, so what it makes
+    /// is only accepted if it was honest after all.
+    #[cfg(any(test, feature = "cheats"))]
+    pub fn cast_anyway(
+        paper: &Paper,
+        card: &Card,
+        coin: &Coin,
+        root: &[u8; 32],
+        nth: u8,
+        choice: Choice,
+        tag: Option<[u8; 32]>,
+    ) -> Result<Self, Error> {
+        let tag = tag.unwrap_or_else(|| tag_of(paper, &card.seat, choice.question, nth));
+        Self::force(paper, root, tag, choice, &witness(card, coin, nth))
+    }
+
+    #[cfg(any(test, feature = "cheats"))]
+    fn force(paper: &Paper, root: &[u8; 32], tag: [u8; 32], choice: Choice, witness: &Witness) -> Result<Self, Error> {
+        let context = context(paper, choice.question);
+        let circuit = circuit::ballot(&Chain::new(), paper, root, &tag, &context, witness);
+        let proof = argument::prove(&argument::fill(circuit), &statement(paper, root, &tag, &choice))?;
+        Ok(Ballot { root: *root, tag, choice, proof })
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -214,6 +239,10 @@ impl Ballot {
         };
         read().ok_or(Error::NotABallot)
     }
+}
+
+fn tag_of(paper: &Paper, seat: &[u8; 32], question: u16, nth: u8) -> [u8; 32] {
+    join(Chain::new().tag(&mut Plain, &split(seat), &context(paper, question), &number(nth as u128)))
 }
 
 fn witness(card: &Card, coin: &Coin, nth: u8) -> Witness {

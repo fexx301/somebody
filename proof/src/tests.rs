@@ -11,30 +11,11 @@ fn paper() -> Paper {
 
 /// A State holding these (owner, amount, creation number) coins at scattered places, and each coin's path.
 fn state(coins: &[([u8; 32], u64, u64)]) -> ([u8; 32], Vec<Coin>) {
-    let chain = Chain::new();
     let places: Vec<u32> = (0..coins.len() as u32).map(|i| (i * 7_654_321 + 595_381) % (1 << DEPTH)).collect();
-    let mut level: std::collections::BTreeMap<u32, [F; 2]> = coins
-        .iter()
-        .zip(&places)
-        .map(|((owner, amount, creation), place)| {
-            (*place, chain.leaf(&mut Plain, &number(*amount as u128 | (*creation as u128) << 64), &split(owner)))
-        })
-        .collect();
-    let mut empty = chain.leaf(&mut Plain, &0, &[0; 2]);
-    let mut paths = vec![vec![]; coins.len()];
-    for d in 0..DEPTH {
-        let at = |i: u32| *level.get(&i).unwrap_or(&empty);
-        paths.iter_mut().zip(&places).for_each(|(path, place)| path.push(join(at(place >> d ^ 1))));
-        level = level.keys().map(|i| i >> 1).map(|i| (i, chain.node(&mut Plain, &at(2 * i), &at(2 * i + 1)))).collect();
-        empty = chain.node(&mut Plain, &empty, &empty);
-    }
-    let coins = coins.iter().zip(places).zip(paths).map(|(((_, amount, creation), place), path)| Coin {
-        amount: *amount,
-        creation: *creation,
-        place,
-        path: path.try_into().unwrap(),
-    });
-    (join(level[&0]), coins.collect())
+    let entry = |c: &([u8; 32], u64, u64)| state::Entry { coin: c.1 as u128 | (c.2 as u128) << 64, owner: c.0 };
+    let (root, paths) = state::tree(&places.iter().copied().zip(coins.iter().map(entry)).collect(), &places);
+    let coin = |((c, place), path): ((&([u8; 32], u64, u64), &u32), state::Path)| Coin { amount: c.1, creation: c.2, place: *place, path };
+    (root, coins.iter().zip(&places).zip(paths).map(coin).collect())
 }
 
 fn choice(answer: u16) -> Choice {
@@ -66,14 +47,7 @@ fn an_honest_ballot_counts() {
 
 /// A cheat's prover: makes the proof without checking that the rules hold.
 fn force(paper: &Paper, root: &[u8; 32], tag: [u8; 32], choice: Choice, witness: &Witness) -> Ballot {
-    let context = context(paper, choice.question);
-    let circuit = argument::fill(circuit::ballot(&Chain::new(), paper, root, &tag, &context, witness));
-    let proof = argument::prove(&circuit, &statement(paper, root, &tag, &choice)).unwrap();
-    Ballot { root: *root, tag, choice, proof }
-}
-
-fn tag_of(paper: &Paper, seat: &[u8; 32], question: u16, nth: u8) -> [u8; 32] {
-    join(Chain::new().tag(&mut Plain, &split(seat), &context(paper, question), &number(nth as u128)))
+    Ballot::force(paper, root, tag, choice, witness).unwrap()
 }
 
 /// Each attack is real: with its rule switched off, the forged ballot is accepted. With the rule on, it is not.

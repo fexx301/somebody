@@ -1,0 +1,16 @@
+[package]
+name = "somebody-browser"
+description = "The ballot proof, compiled for browsers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+somebody-proof = { path = "../proof", features = ["cheats"] }
+blake3 = { version = "1", default-features = false, features = ["pure"] }
+getrandom = { version = "0.2", features = ["custom"] }
+bech32 = "0.11"

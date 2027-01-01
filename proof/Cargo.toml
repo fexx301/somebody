@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# A prover that does not check itself, for the practice page's "try to cheat". Changes nothing for counting.
+cheats = []
+
 [dependencies]
 noid_core.workspace = true
 noid_poseidon2b.workspace = true
