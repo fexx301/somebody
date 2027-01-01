@@ -16,6 +16,13 @@ pub struct Entry {
     pub owner: [u8; 32],
 }
 
+impl Entry {
+    /// The amount, unless this is a token's record. Anyone can send those to a card, and they can't vote.
+    pub fn micronoid(&self) -> Option<u64> {
+        (self.coin >> (64 + 62) & 1 == 0).then_some(self.coin as u64)
+    }
+}
+
 /// The hashes from one place up to the root.
 pub type Path = [[u8; 32]; DEPTH];
 
@@ -85,7 +92,8 @@ impl Cards {
 
     /// The largest coin on this card, checked against the root.
     pub fn find(&self, card: &[u8; 32]) -> Option<Coin> {
-        let (place, entry) = self.entries.iter().filter(|(_, e)| e.owner == *card).max_by_key(|(_, e)| e.coin as u64)?;
+        let ours = self.entries.iter().filter(|(_, e)| e.owner == *card && e.micronoid().is_some());
+        let (place, entry) = ours.max_by_key(|(_, e)| e.micronoid())?;
         let empty = empty_levels(&Chain::new());
         let neighbour = |depth: usize| self.neighbours[depth].get(&(place >> depth ^ 1)).copied();
         let path = std::array::from_fn(|depth| neighbour(depth).unwrap_or_else(|| join(empty[depth])));
@@ -188,6 +196,15 @@ mod tests {
             assert_eq!((coin.place, coin.root(owner)), (*place, root));
         }
         assert!(read.find(&[9; 32]).is_none());
+
+        // a token's record with a huge number on it must not hide the coin beside it
+        let (mut entries, card) = (entries.clone(), [1; 32]);
+        entries.insert(99, Entry { coin: u64::MAX as u128 | 1 << (64 + 62), owner: card });
+        let (crowded, _) = tree(&entries, &[]);
+        let both = Cards::of(446_010, [7; 32], crowded, &entries, &[99, 8_000_000]).unwrap();
+        assert_eq!(both.find(&card).unwrap().amount, 20_000_000);
+        let token = Cards::of(446_010, [7; 32], crowded, &entries, &[99]).unwrap();
+        assert!(token.find(&card).is_none(), "a card that holds only a token holds nothing");
 
         // wrong, short, long or damaged
         assert!(Cards::of(446_010, [7; 32], [0; 32], &entries, &places).is_none());
