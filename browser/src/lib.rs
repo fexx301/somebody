@@ -5,7 +5,7 @@
 //! `output` and the returned length for reading out.
 
 use somebody_proof::{
-    state::{tree, Entry},
+    state::{tree, Cards, Entry},
     Ballot, Card, Choice, Coin, Error, Paper,
 };
 use std::cell::RefCell;
@@ -103,11 +103,7 @@ fn with<T>(f: impl FnOnce(&Practice) -> T) -> T {
 /// The address of a card, as people see it.
 #[no_mangle]
 pub extern "C" fn address(card: usize) -> i32 {
-    let text = with(|p| {
-        let bytes = p.cards[card].address(&p.paper);
-        bech32::encode::<bech32::Bech32m>(bech32::Hrp::parse_unchecked("o"), &bytes).expect("32 bytes always fit")
-    });
-    put(text.as_bytes())
+    put(with(|p| show(&p.cards[card].address(&p.paper))).as_bytes())
 }
 
 /// Makes a real ballot.
@@ -163,6 +159,107 @@ pub extern "C" fn check() -> i32 {
     }))
 }
 
+/// A live ballot, as one voter's browser holds it.
+#[derive(Default)]
+struct Live {
+    paper: Option<Paper>,
+    card: Option<Card>,
+    /// The voter's coin, and the State root it was found under.
+    coin: Option<(Coin, [u8; 32])>,
+}
+
+thread_local! {
+    static LIVE: RefCell<Live> = const { RefCell::new(Live { paper: None, card: None, coin: None }) };
+}
+
+fn show(address: &[u8; 32]) -> String {
+    bech32::encode::<bech32::Bech32m>(bech32::Hrp::parse_unchecked("o"), address).expect("32 bytes always fit")
+}
+
+fn read(text: &[u8]) -> Option<[u8; 32]> {
+    let text = std::str::from_utf8(text).ok()?.trim();
+    let parsed = bech32::primitives::decode::CheckedHrpstring::new::<bech32::Bech32m>(text).ok()?;
+    let bytes: Vec<u8> = parsed.byte_iter().collect();
+    (parsed.hrp().to_lowercase() == "o").then_some(bytes)?.try_into().ok()
+}
+
+fn said(result: Result<Vec<u8>, &str>) -> i32 {
+    match result {
+        Ok(bytes) => put(&bytes),
+        Err(why) => -put(why.as_bytes()),
+    }
+}
+
+/// Opens a ballot paper: its exact text is in the buffer. Leaves the hash, which is the ballot's name.
+#[no_mangle]
+pub extern "C" fn open_paper(ends: u64, unit: u64) -> i32 {
+    let hash = BUFFER.with_borrow(|b| *blake3::hash(b).as_bytes());
+    LIVE.set(Live { paper: Some(Paper { hash, ends, unit }), ..Live::default() });
+    put(&hash)
+}
+
+/// Takes a seat: 32 secret bytes, then the return address as text. Leaves the card's address and the public
+/// half of the seat, as text, with a space between.
+#[no_mangle]
+pub extern "C" fn take_card() -> i32 {
+    said(BUFFER.with_borrow(|b| {
+        let (seat, home) = b.split_first_chunk::<32>().ok_or("There is no seat.")?;
+        let home = read(home).ok_or("That isn’t a Parano1d address. They start with o1 and have about 60 characters.")?;
+        LIVE.with_borrow_mut(|live| {
+            let paper = live.paper.ok_or("There is no ballot paper.")?;
+            let card = Card { seat: *seat, home };
+            let text = format!("{} {}", show(&card.address(&paper)), show(&card.public_seat()));
+            live.card = Some(card);
+            live.coin = None;
+            Ok(text.into_bytes())
+        })
+    }))
+}
+
+/// Looks for our card in the downloaded file, without telling anyone which one it is. Leaves the block number,
+/// its hash, the State root and the amount.
+#[no_mangle]
+pub extern "C" fn find_card() -> i32 {
+    said(BUFFER.with_borrow(|b| {
+        let cards = Cards::from_bytes(b).ok_or("The list of cards is damaged.")?;
+        LIVE.with_borrow_mut(|live| {
+            let (paper, card) = live.paper.zip(live.card.as_ref()).ok_or("There is no card yet.")?;
+            let coin = cards.find(&card.address(&paper)).ok_or("Your card isn’t in this block yet.")?;
+            let amount = coin.amount.to_le_bytes();
+            live.coin = Some((coin, cards.root));
+            Ok([&cards.height.to_le_bytes()[..], &cards.block, &cards.root, &amount].concat())
+        })
+    }))
+}
+
+/// Makes ballot number `nth` of our card.
+#[no_mangle]
+pub extern "C" fn vote(nth: u8, question: u16, answer_number: u16, sequence: u32) -> i32 {
+    let choice = Choice { question, answer: answer_number, sequence };
+    answer(LIVE.with_borrow(|live| {
+        let (Some(paper), Some(card), Some((coin, root))) = (&live.paper, &live.card, &live.coin) else {
+            return Err(Error::CardNotFound);
+        };
+        Ok(Ballot::cast(paper, card, coin, root, nth, choice)?.to_bytes())
+    }))
+}
+
+/// Counts one published ballot. The buffer holds the State roots that may be voted from, as many as `roots`
+/// says, then the ballot. Leaves its tag, question, answer and sequence number.
+#[no_mangle]
+pub extern "C" fn count(roots: usize) -> i32 {
+    let counted = BUFFER.with_borrow(|b| {
+        let (first, ballot) = b.split_at_checked(roots * 32).ok_or(Error::NotABallot)?;
+        let roots: Vec<[u8; 32]> = first.chunks_exact(32).map(|r| r.try_into().expect("32 bytes")).collect();
+        let ballot = Ballot::from_bytes(ballot)?;
+        let paper = LIVE.with_borrow(|live| live.paper).ok_or(Error::BadPaper)?;
+        ballot.check(&paper, &roots)?;
+        let Choice { question, answer, sequence } = ballot.choice;
+        Ok([&ballot.tag[..], &question.to_le_bytes(), &answer.to_le_bytes(), &sequence.to_le_bytes()].concat())
+    });
+    answer(counted)
+}
+
 #[cfg(target_arch = "wasm32")]
 mod random {
     #[link(wasm_import_module = "site")]
@@ -183,6 +280,51 @@ mod tests {
 
     fn text() -> Vec<u8> {
         BUFFER.with_borrow(|b| b.clone())
+    }
+
+    fn give(parts: &[&[u8]]) {
+        BUFFER.set(parts.concat());
+    }
+
+    #[test]
+    fn a_live_ballot() {
+        let json = br#"{"title":"a paper"}"#;
+        give(&[json]);
+        open_paper(450_000, 10 * NOID);
+        let paper = Paper { hash: text().try_into().unwrap(), ends: 450_000, unit: 10 * NOID };
+        assert_eq!(paper.hash, *blake3::hash(json).as_bytes());
+
+        let home = show(&[9; 32]);
+        for wrong in ["", "o1abc", &home[..home.len() - 1], &home.replace("o1", "x1")] {
+            give(&[&[5; 32], wrong.as_bytes()]);
+            assert!(take_card() < 0, "{wrong}");
+        }
+        give(&[&[5; 32], b" ", home.as_bytes(), b"\n"]);
+        assert!(take_card() > 0);
+        let card = Card { seat: [5; 32], home: [9; 32] };
+        assert_eq!(String::from_utf8(text()).unwrap(), format!("{} {}", show(&card.address(&paper)), show(&card.public_seat())));
+        assert!(vote(0, 0, 1, 1) < 0, "no coin yet");
+
+        // a State without our card, then one with it
+        let others = |n: u32| (n * 1_000, Entry { coin: 7 | (n as u128) << 64, owner: [n as u8; 32] });
+        let mut entries: std::collections::BTreeMap<u32, Entry> = (1..9).map(others).collect();
+        let (root, _) = tree(&entries, &[]);
+        give(&[&Cards::of(449_000, [1; 32], root, &entries, &[1_000]).unwrap().to_bytes()]);
+        assert!(find_card() < 0);
+        entries.insert(77, Entry { coin: (10 * NOID) as u128 | 99 << 64, owner: card.address(&paper) });
+        let (root, _) = tree(&entries, &[]);
+        give(&[&Cards::of(449_010, [2; 32], root, &entries, &[77, 1_000]).unwrap().to_bytes()]);
+        assert_eq!(find_card(), 80);
+        assert_eq!((&text()[..8], &text()[40..72]), (&449_010u64.to_le_bytes()[..], &root[..]));
+
+        assert!(vote(0, 0, 1, 1) > 300_000);
+        let ballot = text();
+        give(&[&root, &ballot]);
+        assert_eq!(count(1), 40);
+        give(&[&[0; 32], &ballot]);
+        assert!(count(1) < 0, "a root that does not count");
+        give(&[&ballot[..20]]);
+        assert!(count(3) < 0);
     }
 
     #[test]

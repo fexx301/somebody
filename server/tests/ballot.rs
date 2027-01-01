@@ -47,7 +47,7 @@ impl Hall {
     /// Takes a card and, unless `pays` is nothing, pays for it.
     fn voter(&self, n: u8, pays: u64) -> Card {
         let card = Card { seat: [n; 32], home: [100 + n; 32] };
-        let address = self.book.register(&card.home, &card.public_seat()).unwrap();
+        let (address, _) = self.book.register(&card.home, &card.public_seat()).unwrap();
         assert_eq!(address, card.address(&self.book.paper.terms));
         if pays > 0 {
             self.chain.pay(address, pays);
@@ -142,11 +142,13 @@ fn a_whole_ballot() {
     let wrong: BTreeMap<u64, [u8; 32]> = roots.iter().map(|(h, r)| (h + 1, *r)).collect();
     assert_eq!(recount(&book.paper, &wrong, &ballots).0, [[0, 0, 0]]);
 
-    // the coins: nothing moves early, then everything goes home
+    // the coins: nothing moves before block 1,090, then everything goes home
+    hall.until(1_088);
+    let held = node.held(&ada.address(&book.paper.terms)).unwrap().unwrap();
+    let early = node.send_home(&book.paper.terms, &ada.public_seat(), &ada.home, &held);
+    assert!(early.unwrap_err().0.contains("Policy"));
     hall.until(1_089);
     assert_eq!(book.send_home(100).unwrap(), 0);
-    let held = node.held(&ada.address(&book.paper.terms)).unwrap().unwrap();
-    assert!(node.send_home(&book.paper.terms, &ada.public_seat(), &ada.home, &held).unwrap_err().0.contains("Policy"));
     hall.until(1_090);
     assert_eq!(book.send_home(2).unwrap(), 2);
     assert_eq!(book.send_home(100).unwrap(), 3);
@@ -226,7 +228,7 @@ fn small_print() {
     let hall = Hall::open("small");
     let card = hall.voter(1, 0);
     // asking twice changes nothing
-    assert_eq!(hall.book.register(&card.home, &card.public_seat()).unwrap(), card.address(&hall.book.paper.terms));
+    assert_eq!(hall.book.register(&card.home, &card.public_seat()).unwrap().0, card.address(&hall.book.paper.terms));
     // starting again with the same folder carries on; another paper in the same folder is refused
     let again = Book::open(hall.book.paper.clone(), hall.chain.clone(), &hall.folder.join("ballot.sqlite")).unwrap();
     again.look().unwrap();

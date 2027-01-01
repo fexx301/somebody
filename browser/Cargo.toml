@@ -14,3 +14,6 @@ somebody-proof = { path = "../proof", features = ["cheats"] }
 blake3 = { version = "1", default-features = false, features = ["pure"] }
 getrandom = { version = "0.2", features = ["custom"] }
 bech32 = "0.11"
+
+[lints]
+workspace = true

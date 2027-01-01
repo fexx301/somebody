@@ -160,7 +160,7 @@ mod tests {
         for i in 0..440u32 {
             let place = (i.wrapping_mul(2_654_435_761)) >> 8;
             let owner = *blake3::hash(&i.to_le_bytes()).as_bytes();
-            entries.insert(place, Entry { coin: 10_000_000 + i as u128 | (1_000 + i as u128) << 64, owner });
+            entries.insert(place, Entry { coin: (10_000_000 + i as u128) | ((1_000 + i as u128) << 64), owner });
             if i % 11 == 0 {
                 ours.push((place, owner));
             }

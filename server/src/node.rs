@@ -20,7 +20,7 @@ pub trait Node: Send + Sync {
 pub struct Official {
     url: String,
     agent: ureq::Agent,
-    database: libmdbx::Database<libmdbx::NoWriteMap>,
+    database: Option<libmdbx::Database<libmdbx::NoWriteMap>>,
 }
 
 impl Official {
@@ -28,9 +28,15 @@ impl Official {
     /// the State is read from the node's database, next to the running node. MDBX gives each reader one
     /// consistent moment, and every read is checked against the root in the block header.
     pub fn new(url: &str, data: &Path) -> Result<Self> {
-        let config = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(60))).build();
         let options = libmdbx::DatabaseOptions { max_tables: Some(64), mode: libmdbx::Mode::ReadOnly, ..Default::default() };
-        Ok(Official { url: url.into(), agent: config.into(), database: libmdbx::Database::open_with_options(data, options)? })
+        let database = Some(libmdbx::Database::open_with_options(data, options)?);
+        Ok(Official { database, ..Self::without_database(url) })
+    }
+
+    /// Enough for looking up coins and sending them home.
+    pub fn without_database(url: &str) -> Self {
+        let config = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(60))).build();
+        Official { url: url.into(), agent: config.into(), database: None }
     }
 }
 
@@ -45,7 +51,8 @@ impl Node for Official {
     }
 
     fn state(&self) -> Result<(u64, BTreeMap<u32, Entry>)> {
-        let txn = self.database.begin_ro_txn()?;
+        let Some(database) = &self.database else { return problem("This needs the node's database.") };
+        let txn = database.begin_ro_txn()?;
         let read = |table: &str, key: &[u8]| -> Result<Option<Vec<u8>>> { Ok(txn.get(&txn.open_table(Some(table))?, key)?) };
         let odd = || Problem("The node's database is not laid out as in Parano1d 2.1.".into());
         let tip = read("tip", &[0])?.ok_or_else(odd)?;
@@ -147,29 +154,37 @@ impl dyn Node + '_ {
         }
     }
 
+    /// A card's terms, written out by the node itself: the form that the official wallet opens. Fails if the
+    /// node works out a different address than we do.
+    pub fn terms(&self, paper: &Paper, seat: &[u8; 32], home: &[u8; 32]) -> Result<String> {
+        let half = |i: usize| u64::from_le_bytes(paper.hash[i..i + 8].try_into().expect("8 bytes")).to_string();
+        let door = address::show(&doorman_address());
+        let contract = self.call(
+            "createObject",
+            json!([{ "kind": "custom_program", "definition": {
+                "state": [half(0), half(8)], "program": [],
+                "claim_authority": door, "recovery_authority": door,
+                "claim_recipient": address::show(seat), "recovery_recipient": address::show(home),
+                "deadline_height": paper.ends, "max_fee_micronoid": MAX_FEE_MICRONOID,
+                "max_payout_micronoid": 0, "min_retained_micronoid": 0,
+                "claim_can_continue": false, "claim_can_close": false,
+                "recovery_can_continue": false, "recovery_can_close": true,
+                "unrestricted_payout_recipient": false,
+            }}]),
+        )?;
+        match contract["opening_hex"].as_str() {
+            Some(terms) if contract["address"] == address::show(&card_address(paper, seat, home)) => Ok(terms.into()),
+            _ => problem("The node worked out a different address for this card."),
+        }
+    }
+
     /// Sends a finished card home, with the published key that the node's wallet must hold. The chain allows
     /// nothing else: not before the end, and not to anywhere else.
     pub fn send_home(&self, paper: &Paper, seat: &[u8; 32], home: &[u8; 32], coin: &Held) -> Result<String> {
-        let half = |i: usize| u64::from_le_bytes(paper.hash[i..i + 8].try_into().expect("8 bytes")).to_string();
-        let door = address::show(&doorman_address());
-        let terms = json!([{ "kind": "custom_program", "definition": {
-            "state": [half(0), half(8)], "program": [],
-            "claim_authority": door, "recovery_authority": door,
-            "claim_recipient": address::show(seat), "recovery_recipient": address::show(home),
-            "deadline_height": paper.ends, "max_fee_micronoid": MAX_FEE_MICRONOID,
-            "max_payout_micronoid": 0, "min_retained_micronoid": 0,
-            "claim_can_continue": false, "claim_can_close": false,
-            "recovery_can_continue": false, "recovery_can_close": true,
-            "unrestricted_payout_recipient": false,
-        }}]);
-        let contract = self.call("createObject", terms)?;
-        if contract["address"] != address::show(&card_address(paper, seat, home)) {
-            return problem("The node worked out a different address for this card.");
-        }
         let sent = self.call(
             "walletCallObject",
             json!([{
-                "opening_hex": contract["opening_hex"], "slot_index": coin.place, "creation_id": coin.creation,
+                "opening_hex": self.terms(paper, seat, home)?, "slot_index": coin.place, "creation_id": coin.creation,
                 "terminal": true, "payout": null, "fee_micronoid": 0, "expected_recovery": true,
             }]),
         )?;

@@ -65,6 +65,8 @@ pub struct Card {
 
 #[derive(Serialize)]
 pub struct Status {
+    /// Pretend coins on a pretend chain.
+    pub rehearsal: bool,
     pub paper: String,
     pub hash: String,
     pub tip: u64,
@@ -115,8 +117,9 @@ impl Book {
         Ok(Book { paper, node, db: Mutex::new(db), now: Mutex::default(), sending: Mutex::default() })
     }
 
-    /// Writes down a new card. Returns its address, which the voter's own browser has already worked out.
-    pub fn register(&self, home: &[u8; 32], seat: &[u8; 32]) -> Result<[u8; 32]> {
+    /// Writes down a new card. Returns its address, which the voter's own browser has already worked out, and
+    /// its terms as the node writes them.
+    pub fn register(&self, home: &[u8; 32], seat: &[u8; 32]) -> Result<([u8; 32], String)> {
         let tip = self.now.lock().unwrap().tip;
         if tip >= self.paper.text.closes {
             return problem("Voting has closed, so a new card could not vote.");
@@ -125,6 +128,7 @@ impl Book {
         if *home == card {
             return problem("A card can't be its own return address.");
         }
+        let terms = self.node.terms(&self.paper.terms, seat, home)?;
         let db = self.db.lock().unwrap();
         let unpaid: u64 = db.query_row("SELECT COUNT(*) FROM cards WHERE paid IS NULL", [], |r| r.get(0))?;
         if unpaid >= UNPAID {
@@ -134,7 +138,7 @@ impl Book {
             "INSERT OR IGNORE INTO cards (address, home, seat, asked) VALUES (?1, ?2, ?3, ?4)",
             params![card, home, seat, tip],
         )?;
-        Ok(card)
+        Ok((card, terms))
     }
 
     /// Looks at the chain. Call it often; it does nothing until there is a new block.
@@ -269,6 +273,7 @@ impl Book {
         let (cards, ballots) = (count("cards WHERE paid IS NOT NULL")?, count("ballots")?);
         let now = self.now.lock().unwrap();
         Ok(Status {
+            rehearsal: false,
             paper: self.paper.json.clone(),
             hash: hex::encode(self.paper.terms.hash),
             tip: now.tip,

@@ -1,8 +1,9 @@
 // Opening the box: every ballot is checked here, in the visitor's browser.
-import { answerOf, cardAddress, cast, check, PAPER, tagOf, VOTERS } from "./ballots";
+import { cardAddress, cast, check, PAPER, VOTERS } from "./ballots";
 import { mine } from "./booth";
 import { $, make, wait } from "./dom";
 import { mark } from "./mark";
+import { answerOf, hex, tagOf } from "./pool";
 
 /** The other voters. Mostly honest about meetings, and one or two of them called this one. */
 let others: Promise<Uint8Array>[] = [];
@@ -34,17 +35,17 @@ export async function openBox() {
   section.scrollIntoView();
   await wait(700);
 
-  const hex = (b: Uint8Array) => Array.from(tagOf(b), (v) => v.toString(16).padStart(2, "0")).join("");
+  const name = (ballot: Uint8Array) => hex(tagOf(ballot));
   // sorted by mark, so the order says nothing about who came first
-  const box = [...(await Promise.all(others)), ...(mine.ballot ? [mine.ballot] : [])].sort((a, b) => (hex(a) < hex(b) ? -1 : 1));
+  const box = [...(await Promise.all(others)), ...(mine.ballot ? [mine.ballot] : [])].sort((a, b) => (name(a) < name(b) ? -1 : 1));
   const began = performance.now();
   const seen = new Set<string>();
   let counted = 0;
   await Promise.all(
     box.map(async (ballot) => {
       const verdict = await check(ballot, true);
-      if (!verdict.ok || seen.has(hex(ballot))) return;
-      seen.add(hex(ballot));
+      if (!verdict.ok || seen.has(name(ballot))) return;
+      seen.add(name(ballot));
       const row = rows[answerOf(ballot)];
       $(".slips", row).append(mark(tagOf(ballot), ballot === mine.ballot));
       const total = $<HTMLOutputElement>("output", row);

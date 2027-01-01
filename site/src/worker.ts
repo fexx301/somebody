@@ -10,6 +10,11 @@ interface Ballots {
   cast(card: number, nth: number, answer: number, sequence: number): number;
   cheat(kind: number, card: number, answer: number): number;
   check(): number;
+  open_paper(ends: bigint, unit: bigint): number;
+  take_card(): number;
+  find_card(): number;
+  vote(nth: number, question: number, answer: number, sequence: number): number;
+  count(roots: number): number;
 }
 
 export type Job =
@@ -17,7 +22,13 @@ export type Job =
   | { op: "address"; card: number }
   | { op: "cast"; card: number; answer: number; sequence: number }
   | { op: "cheat"; kind: number; card: number; answer: number }
-  | { op: "check"; ballot: Uint8Array };
+  | { op: "check"; ballot: Uint8Array }
+  // a live ballot
+  | { op: "open"; paper: string; ends: number; unit: number }
+  | { op: "take"; seat: Uint8Array; home: string }
+  | { op: "find"; file: Uint8Array }
+  | { op: "vote"; nth: number; question: number; answer: number; sequence: number }
+  | { op: "count"; roots: Uint8Array[]; ballot: Uint8Array };
 
 export type Reply = { id: number; ok: true; bytes: Uint8Array } | { id: number; ok: false; why: string };
 
@@ -56,6 +67,20 @@ function run(job: Job): number {
     case "check":
       give(job.ballot);
       return wasm.check();
+    case "open":
+      give(new TextEncoder().encode(job.paper));
+      return wasm.open_paper(BigInt(job.ends), BigInt(job.unit));
+    case "take":
+      give(job.seat, new TextEncoder().encode(job.home));
+      return wasm.take_card();
+    case "find":
+      give(job.file);
+      return wasm.find_card();
+    case "vote":
+      return wasm.vote(job.nth, job.question, job.answer, job.sequence);
+    case "count":
+      give(...job.roots, job.ballot);
+      return wasm.count(job.roots.length);
   }
 }
 

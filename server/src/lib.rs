@@ -4,6 +4,7 @@ pub mod book;
 pub mod node;
 pub mod paper;
 pub mod pretend;
+pub mod web;
 
 /// Something went wrong, in words for a person.
 #[derive(Debug, Clone, PartialEq, Eq)]
