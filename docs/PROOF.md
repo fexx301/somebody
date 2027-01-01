@@ -32,7 +32,7 @@ It is [Ligero](https://eprint.iacr.org/2022/1608), made non-interactive with BLA
 4. Three random questions, drawn from the statement and the commitment, each cover all rows at once: are the rows polynomials, do the linear rules hold, is every multiplication right? Random masks hide the answers.
 5. 160 random columns are opened, and the three answers are checked there.
 
-A ballot is 339 KB. On an M4 Pro it takes 0.17 s to make and 0.11 s to check; in Chrome on the same computer, 0.67 s and 0.51 s. An iPhone 14 Pro Max checked the twelve ballots of the practice vote in 3.7 s.
+A ballot is 339 KB. On an M4 Pro it takes 0.17 s to make and 0.11 s to check; in Chrome on the same computer, 0.67 s and 0.51 s. An iPhone 14 Pro Max checked twelve ballots in 3.7 s.
 
 ## Why a false ballot fails
 
@@ -82,7 +82,7 @@ On 1 January we went through all of it as an attacker would, twice.
 | Call a real ballot a rehearsal, so that the page asks the server itself about blocks | **It worked.** Now the paper says so, and the link names the paper |
 | Show the browser a paper that our server would refuse | **It worked.** The page had its own, looser rules. Now both use the same code |
 | Stop a card from voting or coming home, with a token record or dust | **It worked.** Both are ignored now |
-| Match a card and a vote by connection | **It works for whoever runs the server.** A voter can avoid it by using another connection |
+| Match a card and a vote by connection | **It works for whoever runs the server.** Voting later, from another device and network, makes it much harder |
 
 These are our own attacks. They don't replace a review by someone else.
 

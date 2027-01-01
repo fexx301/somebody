@@ -34,9 +34,11 @@ Built for the BEYONDQUANTUM hackathon, January 1-14, 2027. Work in progress. **T
 | | Everyone | Our server | You |
 |---|---|---|---|
 | Which cards are in, what is on them, and where the coins go back to | Yes | Yes | Yes |
-| What a card's owner chose | **No** | Not from the votes. If you take your card and vote over the same connection, it could match the two. It keeps no record, and another connection rules it out | Yes, by a mark that only you know |
+| What a card's owner chose | **No** | Not from the votes. If you take your card and vote over the same connection, it could match the two. It keeps no record. Voting later, from another device and network, makes that much harder | Yes, by a mark that only you know |
 | The count before the box opens | No | Yes, and it shows nobody | No |
 | Your wallet's secret | Never asked for | Never asked for | Yes |
+
+See the difference yourself: after the count of any practice ballot, pick a card and switch between "A public vote" and "Somebody".
 
 If everybody gives the same answer, everybody knows yours. So the page asks again before it votes in a small crowd.
 
