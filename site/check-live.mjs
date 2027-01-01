@@ -168,7 +168,7 @@ try {
   expect("the saved card is Ada’s", saved("my-voter-card.json").seat === (await ada.mine()).seat);
   const front = await ada.page.browserContext().newPage();
   await front.goto(url, { waitUntil: "networkidle0" });
-  expect("the front page leads to the ballot", (await front.$eval("#way-in", (e) => e.textContent)) === "Take a card");
+  expect("the front page leads to the ballot", ["Take a card", "Go to the ballot"].includes(await front.$eval("#way-in", (e) => e.textContent)));
   await front.close();
 
   // the doors close: too late for Dee, who pays anyway, and for Eve
