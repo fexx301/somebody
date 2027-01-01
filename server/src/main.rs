@@ -4,7 +4,7 @@ use somebody::{
     address,
     book::{Book, Recount, Results},
     node::{Node, Official},
-    paper::{Paper, Question, Text},
+    paper::{Paper, Question, Text, FINAL},
     pretend::Pretend,
     problem,
     web::{self, App},
@@ -149,28 +149,20 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>, wait: bool) -> Result<()> {
         micronoid_per_ballot: 10_000_000,
         crowd: 10,
         opens: start + 40,
-        closes: start + if wait { 150 } else { 120 },
-        ends: start + if wait { 155 } else { 130 },
+        closes: start + if wait { 240 } else { 120 },
+        ends: start + if wait { 245 } else { 130 },
     };
     let chain = Arc::new(Pretend::new(start, pace));
     let folder = std::env::temp_dir().join(format!("somebody-rehearsal-{}", std::process::id()));
-    let (miner, rubbish, block) = (chain.clone(), folder.clone(), Duration::from_secs_f64(pace));
+    let book = open(Paper::read(&serde_json::to_string(&text)?)?, chain.clone(), folder.clone())?;
+    let block = Duration::from_secs_f64(pace);
+    let (hall, coins) = (book.clone(), chain.clone());
+    std::thread::spawn(move || company(&hall, &coins, voters, if wait { block / 5 } else { block }));
+    let (hall, miner) = (book.clone(), chain.clone());
     std::thread::spawn(move || {
         if wait {
-            // quickly, until the pretend voters are in; then nothing happens until somebody comes
-            for _ in 0..2 * voters as u32 + 4 {
-                std::thread::sleep(block / 5);
-                miner.mine(1);
-            }
-            while !miner.visited() {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            // until the coins are home, and five minutes more to look at the count
-            for _ in 0..150 + (300.0 / pace) as u32 {
-                miner.mine(1);
-                std::thread::sleep(block);
-            }
-            let _ = std::fs::remove_dir_all(rubbish);
+            host(&hall, &miner, block);
+            let _ = std::fs::remove_dir_all(folder);
             std::process::exit(0);
         }
         loop {
@@ -178,10 +170,30 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>, wait: bool) -> Result<()> {
             miner.mine(1);
         }
     });
-    let book = open(Paper::read(&serde_json::to_string(&text)?)?, chain.clone(), folder)?;
-    let (hall, coins) = (book.clone(), chain.clone());
-    std::thread::spawn(move || company(&hall, &coins, voters, if wait { block / 5 } else { block }));
     serve(book, Some(chain), option, true)
+}
+
+/// A hall goes at the pace of its visitor: nothing happens until somebody has paid, and the box stays open until
+/// everyone has voted, or for three minutes. Then there are five minutes to look at the count.
+fn host(book: &Book, chain: &Pretend, block: Duration) {
+    let Text { opens, closes, ends, .. } = book.paper.text;
+    let voted = || book.status().is_ok_and(|now| now.ballots >= now.cards);
+    let looking = (300.0 / block.as_secs_f64()) as u64;
+    for tip in opens - 40..ends + looking {
+        while tip == opens - 14 && !chain.visited() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(if tip < opens - 14 {
+            block / 5 // the pretend voters come in
+        } else if (opens..opens + FINAL).contains(&tip) {
+            block / 2
+        } else if (opens + FINAL..closes - 5).contains(&tip) && voted() {
+            block / 50
+        } else {
+            block
+        });
+        chain.mine(1);
+    }
 }
 
 /// Pretend voters, so that whoever rehearses isn't alone. They come in one by one, and vote like anyone else.
