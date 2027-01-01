@@ -20,6 +20,11 @@ mod tests;
 
 pub use chain::{doorman_address, DEPTH, DOORMAN_WALLET, MAX_FEE_MICRONOID};
 
+/// The address of a card from its public half: what a return slip holds.
+pub fn card_address(paper: &Paper, public_seat: &[u8; 32], home: &[u8; 32]) -> [u8; 32] {
+    join(Chain::new().card(&mut Plain, paper, &split(public_seat), &split(home)))
+}
+
 use argument::{take, Proof};
 use chain::{join, number, split, Chain, Plain};
 use circuit::Witness;
@@ -121,9 +126,7 @@ impl Card {
 
     /// Where to send the NOID.
     pub fn address(&self, paper: &Paper) -> [u8; 32] {
-        let chain = Chain::new();
-        let seat = chain.seat(&mut Plain, &split(&self.seat));
-        join(chain.card(&mut Plain, paper, &seat, &split(&self.home)))
+        card_address(paper, &self.public_seat(), &self.home)
     }
 
     /// The public half of the seat. Anyone who knows it, the paper and `home` can send the card home.

@@ -1,0 +1,22 @@
+[package]
+name = "somebody"
+description = "Runs a secret ballot for NOID holders, recounts one, and sends cards home"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+somebody-proof = { path = "../proof" }
+axum = "0.8"
+bech32 = "0.11"
+blake3 = { version = "1", default-features = false, features = ["pure"] }
+hex = "0.4"
+# the same version as Parano1d 2.1, to read its node's database
+libmdbx = "0.6"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+tower-http = { version = "0.6", features = ["fs"] }
+ureq = { version = "3", features = ["json"] }

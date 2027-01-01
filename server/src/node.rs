@@ -1,0 +1,200 @@
+//! What we ask of a Parano1d node. Everything goes through its ordinary RPC, so any node will do.
+
+use crate::{address, problem, Problem, Result};
+use serde_json::{json, Value};
+use somebody_proof::{
+    card_address, doorman_address,
+    state::{Cards, Entry},
+    Coin, Paper, MAX_FEE_MICRONOID,
+};
+use std::{collections::BTreeMap, path::Path};
+
+pub trait Node: Send + Sync {
+    fn call(&self, method: &str, params: Value) -> Result<Value>;
+
+    /// Every live coin as of the newest block, and that block's number.
+    fn state(&self) -> Result<(u64, BTreeMap<u32, Entry>)>;
+}
+
+/// Parano1d's own program, running on this computer.
+pub struct Official {
+    url: String,
+    agent: ureq::Agent,
+    database: libmdbx::Database<libmdbx::NoWriteMap>,
+}
+
+impl Official {
+    /// `data` is the node's data directory. Release 2.1.0 has no command that proves a coin is in the State, so
+    /// the State is read from the node's database, next to the running node. MDBX gives each reader one
+    /// consistent moment, and every read is checked against the root in the block header.
+    pub fn new(url: &str, data: &Path) -> Result<Self> {
+        let config = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(60))).build();
+        let options = libmdbx::DatabaseOptions { max_tables: Some(64), mode: libmdbx::Mode::ReadOnly, ..Default::default() };
+        Ok(Official { url: url.into(), agent: config.into(), database: libmdbx::Database::open_with_options(data, options)? })
+    }
+}
+
+impl Node for Official {
+    fn call(&self, method: &str, params: Value) -> Result<Value> {
+        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": format!("paranoid_{method}"), "params": params });
+        let mut reply: Value = self.agent.post(&self.url).send_json(request)?.body_mut().read_json()?;
+        match reply.get("error") {
+            Some(error) => problem(error["message"].as_str().unwrap_or("The node refused.")),
+            None => Ok(reply["result"].take()),
+        }
+    }
+
+    fn state(&self) -> Result<(u64, BTreeMap<u32, Entry>)> {
+        let txn = self.database.begin_ro_txn()?;
+        let read = |table: &str, key: &[u8]| -> Result<Option<Vec<u8>>> { Ok(txn.get(&txn.open_table(Some(table))?, key)?) };
+        let odd = || Problem("The node's database is not laid out as in Parano1d 2.1.".into());
+        let tip = read("tip", &[0])?.ok_or_else(odd)?;
+        let height = u64::from_le_bytes(*tip.first_chunk().ok_or_else(odd)?);
+        let mut entries = BTreeMap::new();
+        // 2^24 places in segments of 2^16: a 9-byte heading, then place, amount, creation number and owner of each coin
+        for segment in 0..256u16 {
+            let Some(bytes) = read("segments", &segment.to_le_bytes())? else { continue };
+            let (heading, coins) = bytes.split_at_checked(9).ok_or_else(odd)?;
+            if heading[4] != 16 || coins.len() != u32::from_le_bytes(heading[5..9].try_into().expect("4 bytes")) as usize * 50 {
+                return Err(odd());
+            }
+            for coin in coins.chunks_exact(50) {
+                let place = (segment as u32) << 16 | u16::from_le_bytes([coin[0], coin[1]]) as u32;
+                let entry = Entry { coin: u128::from_le_bytes(coin[2..18].try_into().expect("16 bytes")), owner: coin[18..50].try_into().expect("32 bytes") };
+                entries.insert(place, entry);
+            }
+        }
+        Ok((height, entries))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub height: u64,
+    pub hash: [u8; 32],
+    pub root: [u8; 32],
+    /// Seconds since 1970.
+    pub time: u64,
+}
+
+/// A coin as the node's owner index lists it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub place: u32,
+    pub amount: u64,
+    pub creation: u64,
+}
+
+fn number(v: &Value) -> Result<u64> {
+    v.as_u64().ok_or_else(|| Problem("The node answered with something other than a number.".into()))
+}
+
+fn hash(v: &Value) -> Result<[u8; 32]> {
+    let mut out = [0; 32];
+    hex::decode_to_slice(v.as_str().unwrap_or(""), &mut out)?;
+    Ok(out)
+}
+
+impl dyn Node + '_ {
+    pub fn tip(&self) -> Result<u64> {
+        number(&self.call("blockCount", json!([]))?)
+    }
+
+    pub fn block(&self, height: u64) -> Result<Option<Block>> {
+        let b = self.call("getBlockHeader", json!([height]))?;
+        if b.is_null() {
+            return Ok(None);
+        }
+        Ok(Some(Block { height: number(&b["height"])?, hash: hash(&b["hash"])?, root: hash(&b["state_root"])?, time: number(&b["timestamp"])? }))
+    }
+
+    /// The largest coin at an address. A card counts one coin only.
+    pub fn held(&self, owner: &[u8; 32]) -> Result<Option<Held>> {
+        let coins = self.call("getSlotsByOwner", json!([address::show(owner)]))?;
+        let mut best: Option<Held> = None;
+        for c in coins.as_array().into_iter().flatten().filter(|c| c["empty"] != true) {
+            let coin = Held { place: number(&c["slot_index"])? as u32, amount: number(&c["value"])?, creation: number(&c["creation_id"])? };
+            if best.is_none_or(|b| coin.amount > b.amount) {
+                best = Some(coin);
+            }
+        }
+        Ok(best)
+    }
+
+    /// The file of these cards as of the newest block, if its number is one that counts.
+    pub fn cards(&self, paper: &crate::paper::Paper, cards: &std::collections::BTreeSet<[u8; 32]>) -> Result<Option<Cards>> {
+        if !paper.counts(self.tip()?) {
+            return Ok(None);
+        }
+        let (height, entries) = self.state()?;
+        let Some(block) = self.block(height)?.filter(|_| paper.counts(height)) else { return Ok(None) };
+        let places: Vec<u32> = entries.iter().filter(|(_, e)| cards.contains(&e.owner)).map(|(place, _)| *place).collect();
+        match Cards::of(height, block.hash, block.root, &entries, &places) {
+            Some(file) => Ok(Some(file)),
+            None => problem("The node's database does not match its own block. Trying again with the next one."),
+        }
+    }
+
+    /// Sends a finished card home, with the published key that the node's wallet must hold. The chain allows
+    /// nothing else: not before the end, and not to anywhere else.
+    pub fn send_home(&self, paper: &Paper, seat: &[u8; 32], home: &[u8; 32], coin: &Held) -> Result<String> {
+        let half = |i: usize| u64::from_le_bytes(paper.hash[i..i + 8].try_into().expect("8 bytes")).to_string();
+        let door = address::show(&doorman_address());
+        let terms = json!([{ "kind": "custom_program", "definition": {
+            "state": [half(0), half(8)], "program": [],
+            "claim_authority": door, "recovery_authority": door,
+            "claim_recipient": address::show(seat), "recovery_recipient": address::show(home),
+            "deadline_height": paper.ends, "max_fee_micronoid": MAX_FEE_MICRONOID,
+            "max_payout_micronoid": 0, "min_retained_micronoid": 0,
+            "claim_can_continue": false, "claim_can_close": false,
+            "recovery_can_continue": false, "recovery_can_close": true,
+            "unrestricted_payout_recipient": false,
+        }}]);
+        let contract = self.call("createObject", terms)?;
+        if contract["address"] != address::show(&card_address(paper, seat, home)) {
+            return problem("The node worked out a different address for this card.");
+        }
+        let sent = self.call("walletCallObject", json!([{
+            "opening_hex": contract["opening_hex"], "slot_index": coin.place, "creation_id": coin.creation,
+            "terminal": true, "payout": null, "fee_micronoid": 0, "expected_recovery": true,
+        }]))?;
+        Ok(sent["transaction"]["txid"].as_str().unwrap_or("").into())
+    }
+}
+
+/// Lets a coin from a file be compared with one from the index.
+impl From<&Coin> for Held {
+    fn from(c: &Coin) -> Self {
+        Held { place: c.place, amount: c.amount, creation: c.creation }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Against a real node that is running and synchronised. Reads only.
+    /// NODE=http://127.0.0.1:9601 DATA=~/.parano1d/data cargo test -p somebody real_node -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs a real Parano1d node"]
+    fn real_node() {
+        let node = Official::new(&std::env::var("NODE").expect("NODE"), Path::new(&std::env::var("DATA").expect("DATA"))).unwrap();
+        let node: &dyn Node = &node;
+        // several reads while the node is working, so that some land on new blocks
+        for _ in 0..4 {
+            let start = std::time::Instant::now();
+            let (height, entries) = node.state().unwrap();
+            let read = start.elapsed();
+            let block = node.block(height).unwrap().unwrap();
+            let places: Vec<u32> = entries.keys().copied().step_by(entries.len() / 300).collect();
+            let file = Cards::of(height, block.hash, block.root, &entries, &places).expect("the State matches the block header");
+            println!("block {height}: {} coins read in {read:?}, {} of them proved in {:?}, file {} KB", entries.len(), file.len(), start.elapsed(), file.to_bytes().len() / 1000);
+            for place in places.iter().step_by(40) {
+                let owner = entries[place].owner;
+                let coin = file.find(&owner).expect("in the file");
+                assert_eq!(Some(Held::from(&coin).amount), node.held(&owner).unwrap().map(|h| h.amount.min(coin.amount)));
+            }
+            std::thread::sleep(std::time::Duration::from_secs(9));
+        }
+    }
+}
