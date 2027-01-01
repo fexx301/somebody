@@ -148,9 +148,9 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>, wait: bool) -> Result<()> {
         questions: vec![Question { ask: ask.into(), answers: answers.iter().map(|a| a.to_string()).collect() }],
         micronoid_per_ballot: 10_000_000,
         crowd: 10,
-        opens: start + 40,
-        closes: start + if wait { 240 } else { 120 },
-        ends: start + if wait { 245 } else { 130 },
+        opens: start + if wait { 34 } else { 40 },
+        closes: start + if wait { 57 } else { 120 },
+        ends: start + if wait { 60 } else { 130 },
     };
     let chain = Arc::new(Pretend::new(start, pace));
     let folder = std::env::temp_dir().join(format!("somebody-rehearsal-{}", std::process::id()));
@@ -173,27 +173,28 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>, wait: bool) -> Result<()> {
     serve(book, Some(chain), option, true)
 }
 
-/// A hall goes at the pace of its visitor: nothing happens until somebody has paid, and the box stays open until
-/// everyone has voted, or for three minutes. Then there are five minutes to look at the count.
+/// A hall goes at the pace of its visitors. Its chain stands still until somebody has paid, and again until everyone
+/// has voted, or for three minutes. After the end there are five minutes to look at the count.
 fn host(book: &Book, chain: &Pretend, block: Duration) {
-    let Text { opens, closes, ends, .. } = book.paper.text;
-    let voted = || book.status().is_ok_and(|now| now.ballots >= now.cards);
-    let looking = (300.0 / block.as_secs_f64()) as u64;
-    for tip in opens - 40..ends + looking {
-        while tip == opens - 14 && !chain.visited() {
-            std::thread::sleep(Duration::from_millis(100));
+    let Text { opens, ends, .. } = book.paper.text;
+    let run = |blocks: u64, pause: Duration| {
+        for _ in 0..blocks {
+            std::thread::sleep(pause);
+            chain.mine(1);
         }
-        std::thread::sleep(if tip < opens - 14 {
-            block / 5 // the pretend voters come in
-        } else if (opens..opens + FINAL).contains(&tip) {
-            block / 2
-        } else if (opens + FINAL..closes - 5).contains(&tip) && voted() {
-            block / 50
-        } else {
-            block
-        });
-        chain.mine(1);
+    };
+    run(26, block / 5); // the pretend voters come in
+    while !chain.visited() {
+        std::thread::sleep(Duration::from_millis(100));
     }
+    run(8, block);
+    run(FINAL, block / 2);
+    let asked = std::time::Instant::now();
+    while asked.elapsed() < block * 180 && !book.status().is_ok_and(|now| now.ballots >= now.cards) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    run(ends - opens - FINAL + 10, block);
+    std::thread::sleep(block * 300);
 }
 
 /// Pretend voters, so that whoever rehearses isn't alone. They come in one by one, and vote like anyone else.
