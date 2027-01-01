@@ -94,7 +94,7 @@ export function record(root: HTMLElement, addresses: string[], votes: Vote[], co
 
   const show = () => {
     const asked = cards.find((card) => card.classList.contains("asked"));
-    $("#record-note").textContent = open() ? "Anyone can see these votes, and whose they are." : "Anyone can see these votes. Each one proves it came from a card.";
+    $("#record-note").textContent = open() ? "Anyone can see these votes, and whose they are." : "Anyone can see these votes, but not whose they are.";
     // the same card again, to see the difference
     if (asked) return asked.click();
     light([]);

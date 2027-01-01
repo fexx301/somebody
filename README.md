@@ -79,7 +79,7 @@ On January 1 we went through it as an attacker would. **Eleven of our attacks wo
 |---|---|---|
 | December 30 | One card, from payment to return. Our last experiment before the hackathon | |
 | January 1 | A whole ballot with one real card, voted in a browser. Three separate counts agreed, and the coin came home | [446,440](https://api.noidium.com/v1/blocks/446440) to [447,217](https://api.noidium.com/v1/blocks/447217) |
-| January 1 | The same on this site, with the card and the vote made on an iPhone. Nobody touched the server from start to finish | paid in [447,707](https://api.noidium.com/v1/blocks/447707), voted from [447,807](https://api.noidium.com/v1/blocks/447807), home after [448,195](https://api.noidium.com/v1/blocks/448195) |
+| January 1 | The same on this site, with the card and the vote made on an iPhone. Nobody touched the server from start to finish | paid in [447,707](https://api.noidium.com/v1/blocks/447707), voted from [447,807](https://api.noidium.com/v1/blocks/447807), home in [448,200](https://api.noidium.com/v1/blocks/448200): 0.9942 of 1 NOID, and the network kept the rest |
 
 ## For judges
 

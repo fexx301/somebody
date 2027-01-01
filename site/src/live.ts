@@ -383,7 +383,7 @@ function pay(same: boolean) {
     `Send ${noid(paper.micronoid_per_ballot)} to your card.`,
     paper.pretend
       ? "In a real vote, you’d send this from your own wallet. Here, a button does it."
-      : `From any wallet, as a normal payment. This page notices when it arrives, usually within a minute or two. The doors close ${when(paper.opens)}.`,
+      : `From any wallet, as a normal payment. This page notices when it arrives, usually within a minute or two. The doors close ${when(paper.opens)}. On the way home the network keeps a small fee, never more than 0.02 NOID.`,
     ...(paper.pretend ? [row(pretend)] : []),
     row(copy, second("Save my card", saveCard)),
     note("Save your card first, and keep the file private. Whoever has it can see your vote and change it, but can’t move your coins."),
