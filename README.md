@@ -31,13 +31,13 @@ cargo build --release
 ./target/release/somebody rehearse --site site/dist
 ```
 
-Open the address it prints. That is a whole live ballot with pretend coins: take a card, pay it, vote, and watch the box open about four minutes later. Two more checks walk through the site in real Chrome: `node check.mjs` and `node check-live.mjs`, both in `site/`.
+Open the address it prints. That is a whole live ballot with pretend coins: take a card, pay it, vote, and watch the box open about four minutes later. Eleven pretend voters keep you company. Two more checks walk through the site in real Chrome: `node check.mjs` and `node check-live.mjs`, both in `site/`.
 
 ## How a ballot runs
 
 1. **Take a card.** Your browser makes a secret seat and works out an address for it. You send NOID there.
 2. **The doors close** at a block that the ballot paper names. Everyone who is in by then can vote, and nobody else.
-3. **Vote.** Your browser proves that one of the cards in that block is yours, and doesn't say which. You can change your vote until the box closes.
+3. **Vote.** You can choose as soon as your card is paid, and the page posts your vote by itself once the box is open. Your browser proves that one of the cards in that block is yours, and doesn't say which. You can change your vote until the box closes.
 4. **The box opens.** Every ballot is published, and anyone can count them.
 5. **The coins go home,** each to the address inside its card.
 
@@ -62,6 +62,23 @@ somebody home https://the-ballot-site --node http://127.0.0.1:9601
 The published key is the 32 letters `somebody: sends cards home only.` As 64 hex digits: `736f6d65626f64793a2073656e647320636172647320686f6d65206f6e6c792e`. With a card it can do nothing else: the chain lets each coin go only to the address inside its card, and only after the vote. Never keep coins of your own under it. Whoever sends a card home chooses the fee, and the card allows at most 0.02 NOID.
 
 ## Run a ballot
+
+A ballot paper is a small file. Its hash is the ballot's name, so nothing in it can change later. Dates are block numbers, about 30 seconds apart.
+
+```json
+{
+  "somebody": 1,
+  "title": "First ballot",
+  "questions": [{ "ask": "What should Parano1d build next?", "answers": ["A phone wallet", "Better guides"] }],
+  "micronoid_per_ballot": 10000000,
+  "crowd": 10,
+  "opens": 480000,
+  "closes": 483700,
+  "ends": 483702
+}
+```
+
+`opens` is where the doors close to new cards and, once that block is final, the box opens. `closes` is the last block for votes, and from `ends` on the coins go home. With fewer cards than `crowd`, a page asks its voter again before it posts a vote that was chosen earlier.
 
 ```sh
 somebody paper ballot.json          # checks the paper and prints its name
