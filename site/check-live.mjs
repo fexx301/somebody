@@ -62,7 +62,7 @@ async function lonely() {
   await zoe.press("Pay with pretend coins");
   await zoe.until("You’re in. Now choose.");
   await zoe.choose(2, "Fold it up");
-  await zoe.until("Your vote is ready.");
+  await zoe.until("Your vote is waiting.");
   await zoe.until("Post it anyway?");
   await pause(1500);
   await zoe.until("Post it anyway?");
@@ -105,13 +105,17 @@ try {
   await ada.shot("choose");
   // Ada chooses and changes her mind, Ben chooses and closes the page, Cy chooses and will lose the connection
   await ada.choose(2, "Fold it up");
-  await ada.until("Your vote is ready.");
+  await ada.until("Your vote is waiting.");
   await ada.press("Remind me");
   await pause(600);
   await ada.shot("ready");
+  const where = (p) => p.page.$$eval("#beside .times li", (all) => Object.fromEntries(all.map((l) => [l.children[0].textContent, l.children[1].textContent])));
+  const waiting = await where(ada);
+  expect("a waiting vote doesn’t look like one that is in", waiting["Your answer"] === "only in this browser" && waiting["In the box"].startsWith("not yet"));
+  await ada.press("Save my card");
   await ada.press("Change my answer");
   await ada.until("You’re in. Now choose.");
-  await Promise.all([ada, ben, cy].map((p, i) => p.choose([1, 1, 3][i], "Fold it up").then(() => p.until("Your vote is ready."))));
+  await Promise.all([ada, ben, cy].map((p, i) => p.choose([1, 1, 3][i], "Fold it up").then(() => p.until("Your vote is waiting."))));
   await ben.page.goto("about:blank");
   let posts = 0;
   const cut = (r) => (r.url().endsWith("/api/ballots") && ++posts === 2 ? r.abort() : r.continue());
@@ -141,7 +145,9 @@ try {
   cy.page.off("request", cut);
   await cy.page.setRequestInterception(false);
   expect("Cy has two votes", Object.values((await cy.mine()).votes).join() === "2,2");
-  expect("the crowd is the cards that can vote, and not Dee’s", (await ada.text()).includes("It was one of 13 cards."));
+  expect("the crowd is the cards that can vote, and not Dee’s", (await ada.text()).includes("it was one of 13 cards."));
+  const voted = await where(ada);
+  expect("a vote that is in says so", voted["Your answer"] === "posted" && voted["In the box"] === "yes");
   await dee.until("Your card came too late.");
   await pause(1400);
   await ada.shot("voted");
@@ -188,6 +194,11 @@ try {
     expect(`the count is 3, 4, 4, 3 and not ${totals}`, String(totals) === "3,4,4,3");
   }
   const verdict = (p) => p.page.$eval("#count-status", (e) => e.textContent);
+  for (const p of all) expect("the recount says that it matches", (await verdict(p)).startsWith("Your count matches the published one."));
+  const facts = await eve.page.$$eval("#facts dd", (every) => every.map((e) => e.textContent.trim()));
+  expect(`the record is right for someone who never took a card: ${facts.slice(0, 3)}`, facts[0] === "13, with 14 votes" && facts[1] === "14" && /^500,04\d$/.test(facts[2]));
+  const block = await eve.page.$eval("#facts a", (a) => fetch(a.href).then((r) => r.json()));
+  expect("the record links to its block", /^[0-9a-f]{64}$/.test(block.state_root));
   const marked = async (p) => (await p.page.$$("#tallies .mine")).length;
   expect("Ben and Cy see their votes", (await verdict(ben)).includes("yours is in there") && (await marked(ben)) === 1 && (await marked(cy)) === 2);
   expect("Ada’s first device knows that she voted again", (await verdict(ada)).includes("as you last sent it from another device"));
@@ -197,6 +208,10 @@ try {
   for (const p of [ada, ben, cy, dee]) {
     await p.page.waitForFunction(() => document.querySelector("#beside p").textContent === "Your coins are home.", { timeout: 30000 });
   }
+  await eve.page.waitForFunction(() => document.querySelectorAll("#facts dd")[3].textContent === "14 of 14", { timeout: 30000 });
+  await eve.page.$eval("#facts", (e) => e.scrollIntoView({ block: "center" }));
+  await pause(500);
+  await eve.shot("facts");
   expect("no sideways scrolling", await ben.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   // The same check as no_number_turns_up_twice in proof/src/tests.rs, on ballots that browsers made. It would
@@ -222,7 +237,22 @@ try {
     expect("the seat never leaves the browser", seat.length === 64 && !p.sent.some((s) => s.includes(seat)) && p.sent.length > 20);
   }
   const card = saved("my-voter-card.json");
+  expect("a card saved while a vote is waiting doesn’t hold the answer", !("choice" in card) && !Object.keys(card.votes).length);
   expect("Ada’s phone never says which card it holds", phone.sent.length > 20 && !phone.sent.some((s) => [card.seat, card.address, card.home].some((x) => s.includes(x))));
+
+  // a server that changes the totals is caught, with every ballot left as it was
+  await eve.page.setRequestInterception(true);
+  eve.page.on("request", async (r) => {
+    if (!r.url().endsWith("/api/results")) return r.continue();
+    const real = await (await fetch(`${url}/api/results`)).json();
+    real.counts[0].reverse();
+    real.counts[0][0]++;
+    r.respond({ contentType: "application/json", body: JSON.stringify(real) });
+  });
+  await eve.page.reload({ waitUntil: "networkidle0" });
+  await eve.press("Count them yourself");
+  await counted(eve);
+  expect("a lying total is caught", (await verdict(eve)).startsWith("Your count is different from the published one."));
 
   // a link for another ballot is refused
   await ben.page.goto("about:blank");

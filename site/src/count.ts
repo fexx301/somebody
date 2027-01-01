@@ -59,26 +59,28 @@ export async function openBox() {
   const guilty = Number($<HTMLOutputElement>("output", rows[2]).value);
   $("#punchline").textContent =
     guilty === 1 ? "Somebody called this meeting. Nobody knows who." : `${guilty} people called this meeting. Nobody knows who.`;
-  await record(box);
+  // who cast what. Only this page knows, because it made all twelve cards
+  const casters = [...(mine.ballot ? [mine.ballot] : []), ...(await Promise.all(others))].map((b, i) => [b, mine.ballot ? i : i + 1] as const);
+  await record(box, new Map(casters));
 }
 
-/** Draws a line from one card to every vote. None of them is more likely than another. */
-function reach(from: HTMLElement, to: HTMLElement[]) {
+/** Draws lines from cards to votes. */
+function draw(pairs: [card: HTMLElement, vote: HTMLElement][]) {
   const svg = $<SVGSVGElement>("#maybes");
   const origin = svg.getBoundingClientRect();
   const middle = (r: DOMRect) => r.top + r.height / 2 - origin.top;
-  const start = from.getBoundingClientRect();
-  const x = start.right - origin.left + 10;
-  svg.innerHTML = to
-    .map((ballot) => {
-      const end = ballot.getBoundingClientRect();
+  svg.innerHTML = pairs
+    .map(([card, vote]) => {
+      const [start, end] = [card.getBoundingClientRect(), vote.getBoundingClientRect()];
+      const x = start.right - origin.left + 10;
       const [far, half] = [end.left - origin.left - 10, (end.left - start.right) / 2];
       return `<path pathLength="1" d="M${x} ${middle(start)}C${x + half} ${middle(start)} ${far - half} ${middle(end)} ${far} ${middle(end)}"/>`;
     })
     .join("");
 }
 
-async function record(box: Uint8Array[]) {
+/** The same cards and votes, as an ordinary coin vote would publish them and as Somebody does. */
+async function record(box: Uint8Array[], casters: Map<Uint8Array, number>) {
   const addresses = await Promise.all(Array.from({ length: VOTERS }, (_, card) => cardAddress(card)));
   const ballots = box.map((ballot) => {
     const line = make(`<li><span></span></li>`);
@@ -87,19 +89,41 @@ async function record(box: Uint8Array[]) {
     return line;
   });
   const verdict = $("#verdict");
-  const cards = addresses.sort().map((address) => {
+  const short = (address: string) => `${address.slice(0, 11)}…`;
+  const open = () => $<HTMLInputElement>("#view input").checked;
+  const voteOf = new Map(box.map((ballot, i) => [addresses[casters.get(ballot)!], i]));
+  const cards = [...addresses].sort().map((address) => {
     const line = make(`<li tabindex="0"><code></code></li>`);
-    $("code", line).textContent = `${address.slice(0, 11)}…${address.slice(-6)}`;
+    $("code", line).textContent = `${short(address)}${address.slice(-6)}`;
     const ask = () => {
-      cards.forEach((c) => c.classList.toggle("asked", c === line));
-      reach(line, ballots);
-      verdict.textContent = `Which vote came from ${address.slice(0, 11)}…? It could be any of the ${box.length}. You can’t tell, and neither can we.`;
+      cards.forEach(({ line: l }) => l.classList.toggle("asked", l === line));
+      const vote = voteOf.get(address);
+      if (!open()) {
+        // a line to every vote: none of them is more likely than another
+        draw(ballots.map((b) => [line, b]));
+        verdict.textContent = `Which vote came from ${short(address)}? It could be any of the ${box.length}. You can’t tell, and neither can we.`;
+      } else if (vote !== undefined) {
+        draw([[line, ballots[vote]]]);
+        verdict.textContent = `${short(address)} voted “${PAPER.answers[answerOf(box[vote])]}”. Everyone can see that, for good.`;
+      }
     };
     line.addEventListener("pointerenter", ask);
     line.addEventListener("focus", ask);
     line.addEventListener("click", ask);
-    return line;
+    return { address, line };
   });
-  $("#record-cards").replaceChildren(...cards);
+  $("#record-cards").replaceChildren(...cards.map((c) => c.line));
   $("#record-ballots").replaceChildren(...ballots);
+
+  const show = () => {
+    cards.forEach(({ line }) => line.classList.remove("asked"));
+    const known = cards.filter(({ address }) => voteOf.has(address));
+    draw(open() ? known.map(({ address, line }) => [line, ballots[voteOf.get(address)!]]) : []);
+    $("#record-note").textContent = open() ? "Anyone can see these votes, and whose they are." : "Anyone can see these votes. Each one proves it came from a card.";
+    verdict.textContent = open()
+      ? "The same twelve cards and the same count, as coin votes are usually published. Point at any card and read its vote."
+      : "That is the whole record, and all we keep. Point at any card and try to find its vote.";
+  };
+  $("#view").onchange = show;
+  show();
 }

@@ -885,6 +885,83 @@ h1.lit {
   width: 46px;
 }
 
+/* Two halves of a door. One is always shut. */
+.switch {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+}
+
+.switch label {
+  padding: 15px 26px;
+  border: 2px solid var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.switch label:first-of-type {
+  border-radius: 20px 0 0 20px;
+}
+
+.switch label:last-of-type {
+  border-radius: 0 20px 20px 0;
+}
+
+.switch label:has(:checked) {
+  background: var(--ink);
+  color: var(--pillar);
+}
+
+.switch label:has(:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+}
+
+/* What is left of a ballot when it is over. */
+.facts {
+  margin-top: clamp(64px, 10vh, 110px);
+  border-bottom: 1px solid #17150f2e;
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px 32px;
+  padding: 16px 0;
+  border-top: 1px solid #17150f2e;
+}
+
+.facts dt {
+  color: var(--quiet-ink);
+}
+
+.facts dd {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.facts a {
+  margin-right: 18px;
+  color: inherit;
+}
+
+.facts code {
+  font: inherit;
+}
+
+@media (max-width: 640px) {
+  .facts div {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* One line from the card you point at to every vote it could have been. */
 .maybes {
   position: absolute;

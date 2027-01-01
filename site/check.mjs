@@ -74,6 +74,23 @@ try {
   await pause(700);
   expect("one line to every vote", (await page.$$("#maybes path")).length === 12);
   await shot("record");
+  // the same votes as an ordinary coin vote would publish them: every card leads to one vote, and the count is the same
+  await page.click("#view label:first-of-type");
+  await page.hover("#record h3");
+  await pause(700);
+  expect("one line from every card", (await page.$$("#maybes path")).length === 12);
+  await shot("public");
+  const told = [];
+  for (let card = 1; card <= 12; card++) {
+    await page.hover(`#record-cards li:nth-child(${card})`);
+    expect("one line from this card", (await page.$$("#maybes path")).length === 1);
+    told.push((await text("#verdict")).match(/voted “(.+)”/)?.[1]);
+  }
+  const tally = await page.$$eval("#tally li", (all) => all.flatMap((l) => Array(Number(l.querySelector("output").value)).fill(l.firstElementChild.textContent)));
+  expect("the public view tells the same votes", told.sort().join() === tally.sort().join());
+  await page.click("#view label:last-of-type");
+  await page.hover("#record-cards li:nth-child(4)");
+  expect("and Somebody tells none of them", (await page.$$("#maybes path")).length === 12 && !(await text("#verdict")).includes("voted"));
 
   await see(".cheat");
   for (const button of await page.$$("#cheats button")) await button.click();

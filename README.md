@@ -2,7 +2,7 @@
 
 **Somebody voted. Nobody knows who.**
 
-A secret ballot for NOID holders on [Parano1d](https://parano1d.org). Lock coins in a voter card, vote, and get them back. Anyone can recount the result. Nobody can see who chose what.
+A secret ballot for NOID holders on [Parano1d](https://parano1d.org). Lock coins in a voter card, vote, and get them back. Anyone can recount the result, and the published votes don't show who chose what.
 
 Built for the BEYONDQUANTUM hackathon, January 1-14, 2027. Work in progress.
 

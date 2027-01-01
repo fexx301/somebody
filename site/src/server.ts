@@ -80,9 +80,13 @@ export const register = async (home: string, seat: string): Promise<{ address: s
   (await post("/api/cards", { home, seat })).json();
 export const pretendToPay = (address: string, micronoid: number) => post("/api/pretend", { address, micronoid });
 
-/** What a public block explorer says, so that nobody has to take our word for a block. */
+/** Where a public block explorer describes a block. */
+export const explained = (rehearsal: boolean, height: number) =>
+  `${rehearsal ? "/api/pretend" : "https://api.noidium.com"}/v1/blocks/${height}`;
+
+/** What it says, so that nobody has to take our word for a block. */
 export async function explorer(rehearsal: boolean, height: number): Promise<{ hash: string; state_root: string }> {
-  const reply = await fetch(`${rehearsal ? "/api/pretend" : "https://api.noidium.com"}/v1/blocks/${height}`).catch(() => undefined);
+  const reply = await fetch(explained(rehearsal, height)).catch(() => undefined);
   if (!reply?.ok) throw new Error("We can’t reach the public block explorer, so we can’t check the block. We’ll keep trying.");
   return reply.json();
 }

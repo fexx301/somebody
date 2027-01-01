@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Somebody: a secret ballot for NOID holders</title>
-    <meta name="description" content="Lock coins, vote, and get them back. Anyone can check the count. Nobody can see who chose what." />
+    <meta name="description" content="Lock coins, vote, and get them back. Anyone can check the count, and the votes don’t show whose they are." />
     <meta name="theme-color" content="#0e0e10" />
     <link rel="icon" href="/logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/style.css" />
@@ -55,6 +55,11 @@
         <p class="punchline" id="punchline"></p>
 
         <div class="record" id="record">
+          <fieldset class="switch" id="view">
+            <legend class="unseen">Show the record of</legend>
+            <label><input type="radio" name="view" value="public" />A public vote</label>
+            <label><input type="radio" name="view" value="secret" checked />Somebody</label>
+          </fieldset>
           <svg class="maybes" id="maybes" aria-hidden="true"></svg>
           <div>
             <h3>On the chain</h3>
@@ -63,10 +68,10 @@
           </div>
           <div>
             <h3>In the box</h3>
-            <p>Anyone can see these votes. Each one proves it came from a card.</p>
+            <p id="record-note"></p>
             <ul id="record-ballots"></ul>
           </div>
-          <p class="verdict" id="verdict">That is the whole record, and all we keep. Point at any card and try to find its vote.</p>
+          <p class="verdict" id="verdict" aria-live="polite"></p>
         </div>
       </section>
 
@@ -104,7 +109,7 @@
           <div><dt>We can’t hide you in a crowd of three.</dt><dd>If everyone picks the same answer, everyone knows yours. If fewer than ten cards are in, your page asks you again before it posts your vote.</dd></div>
           <div><dt>We can’t hide a giant.</dt><dd>A card with 100 NOID votes ten times. If it’s the only big one, ten votes for one answer point straight at it.</dd></div>
           <div><dt>We can’t make you trust our server.</dt><dd>Your vote never says which card it came from. But if you take a card and vote on the same connection, a dishonest server could match the two. We keep no record, and you don’t have to believe that: save your card and vote on another connection, such as your phone’s. Our server also sees the count before you do.</dd></div>
-          <div><dt>We can’t count people.</dt><dd>Only coins. Someone with more NOID can hold more cards.</dd></div>
+          <div><dt>We can’t count people.</dt><dd>Only coins. Someone with more NOID can hold more cards, so ten cards may be fewer than ten people.</dd></div>
           <div><dt>We can’t stop you telling.</dt><dd>You can always choose to show someone your own vote.</dd></div>
           <div><dt>We can’t say an expert has checked the maths.</dt><dd>The proof is new, and nobody outside this project has reviewed it yet.</dd></div>
         </dl>
