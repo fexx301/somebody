@@ -43,10 +43,12 @@ try {
     return [...range.getClientRects()].every((r) => r.left >= 0 && r.right <= innerWidth);
   });
   expect("the headline fits", await fits("#title"));
-  for (const [w, h] of [[1190, 678], [1440, 700], [1280, 600], [1680, 860], [1024, 768], [390, 750], [390, 660]]) {
+  // the button that is only there when a pretend hall is open
+  await page.$$eval(".walk", (all) => all.forEach((e) => (e.hidden = false)));
+  for (const [w, h] of [[1190, 678], [1440, 700], [1280, 600], [1680, 860], [1024, 768], [390, 750], [393, 659], [360, 640]]) {
     await page.setViewport({ width: w, height: h });
     await pause(60);
-    const last = await page.$$eval(h < 700 && w < 640 ? "#way-in" : ".invite p, .invite a", (all) => Math.max(...all.map((e) => e.getBoundingClientRect().bottom)));
+    const last = await page.$$eval(".invite p, .invite .button", (all) => Math.max(...all.map((e) => e.getBoundingClientRect().bottom)));
     expect(`the front door fits on a ${w} by ${h} screen`, last <= h);
   }
   await page.setViewport({ width: Number(width), height: Number(height) });

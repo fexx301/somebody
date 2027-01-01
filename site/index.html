@@ -6,7 +6,12 @@
     <title>Somebody: a secret ballot for NOID holders</title>
     <meta name="description" content="Lock coins, vote, and get them back. Anyone can check the count, and the votes don’t show whose they are." />
     <meta name="theme-color" content="#0e0e10" />
+    <meta property="og:title" content="Somebody voted. Nobody knows who." />
+    <meta property="og:description" content="A secret ballot for people who hold NOID. Lock coins, vote, and get them back. Anyone can check the count." />
+    <meta property="og:image" content="https://somebodyvoted.duckdns.org/card.png" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon.png" />
     <link rel="stylesheet" href="/src/style.css" />
     <script src="/enter.js"></script>
   </head>
@@ -37,8 +42,11 @@
         <div class="invite">
           <p>A secret ballot for people who hold NOID. Lock coins, vote, and get them back. Anyone can check the count.</p>
           <div>
-            <a class="button" id="way-in" href="#practice">Try a practice vote</a>
-            <p class="aside" id="way-in-note">You need no coins for this one. The first real ballot opens on 9 January.</p>
+            <div class="row">
+              <a class="button" id="way-in" href="#practice">Try a practice vote</a>
+              <button class="button second walk" type="button" hidden>Try all of it</button>
+            </div>
+            <p class="aside" id="way-in-note">No coins needed. The first real ballot opens on 9 January.</p>
           </div>
         </div>
       </section>
@@ -102,8 +110,8 @@
           </li>
         </ol>
         <div class="try" id="try" hidden>
-          <button class="button" id="walk" type="button">Try all of it with pretend coins</button>
-          <p class="aside" id="walk-note">Take a card, pay it, vote, open the box and get your coins back. It takes about three minutes, and nothing in it is real.</p>
+          <button class="button walk" type="button">Try all of it with pretend coins</button>
+          <p class="aside">Take a card, pay it, vote, open the box and get your coins back. It takes about a minute, and nothing in it is real.</p>
         </div>
         <p class="proof">We tried it on the real chain on 30 December. 1 NOID went in, voted once, and came home. The round trip cost 0.0148 NOID.</p>
       </section>

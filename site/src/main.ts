@@ -43,15 +43,17 @@ const free = async () => {
     if (now && paper?.pretend && now.tip + LAST_CARD < paper.opens) return hall;
   }
 };
-const walk = $<HTMLButtonElement>("#walk");
+const walks = document.querySelectorAll<HTMLButtonElement>(".walk");
 status(halls[0]).then(
-  () => ($("#try").hidden = false),
+  () => [$("#try"), ...walks].forEach((e) => (e.hidden = false)),
   () => {},
 );
-walk.addEventListener("click", async () => {
-  walk.disabled = true;
-  const hall = await free();
-  if (hall) location.href = `${hall}/ballot/`;
-  else $("#walk-note").textContent = "Every hall is busy right now. Please try again in a minute.";
-  walk.disabled = false;
-});
+for (const walk of walks) {
+  walk.addEventListener("click", async () => {
+    walk.disabled = true;
+    const hall = await free();
+    if (hall) location.href = `${hall}/ballot/`;
+    else $(".aside", walk.closest(".try, .invite")!).textContent = "Every hall is busy right now. Please try again in a minute.";
+    walk.disabled = false;
+  });
+}
