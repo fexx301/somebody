@@ -1,8 +1,8 @@
-// Six people, ten pretend ones and a whole ballot on a pretend chain, each person in their own Chrome, against
+// Eight people, ten pretend ones and a whole ballot on a pretend chain, each person in their own Chrome, against
 // the real server. At the same time, in another hall, somebody votes alone.
 // node check-live.mjs [folder for screenshots] [width] [height]. Needs `cargo build --release -p somebody`.
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
@@ -10,7 +10,7 @@ import puppeteer from "puppeteer-core";
 const [shots, width = 1440, height = 900] = process.argv.slice(2);
 const problems = [];
 async function hall(voters) {
-  const server = spawn("../target/release/somebody", ["rehearse", "--site", "dist", "--listen", "127.0.0.1:0", "--seconds-per-block", "0.4", "--voters", voters]);
+  const server = spawn("../target/release/somebody", ["rehearse", "--site", "dist", "--listen", "127.0.0.1:0", "--seconds-per-block", "0.45", "--voters", voters]);
   server.stderr.on("data", (d) => problems.push(`server: ${d}`));
   return { server, url: await new Promise((done) => server.stdout.once("data", (d) => done(String(d).trim()))) };
 }
@@ -68,7 +68,16 @@ async function lonely() {
   await zoe.until("Post it anyway?");
   expect("she is told that it is no secret", (await zoe.text()).includes("Yours is the only card"));
   expect("her box is still marked", await zoe.page.$eval(".paper label:nth-of-type(2) input", (e) => e.checked));
+  // an answer that isn't a number must not become one
+  const nonsense = (r) => (r.url().endsWith("/api/ballots") ? r.respond({ status: 409, contentType: "application/json", body: `{"problem":"No.","sequence":"bad"}` }) : r.continue());
+  await zoe.page.setRequestInterception(true);
+  zoe.page.on("request", nonsense);
   await zoe.press("Fold and post");
+  await zoe.until("Your vote didn’t go in.");
+  expect("her ballot number is still a number", Object.values((await zoe.mine()).numbers).every(Number.isInteger));
+  zoe.page.off("request", nonsense);
+  await zoe.page.setRequestInterception(false);
+  await zoe.press("Try again");
   await zoe.until("Somebody voted.");
 }
 
@@ -79,9 +88,9 @@ const homes = [
   "o19g8mt3egmmpu2r58k2uyetwm9kxslwk4wux0qze0klamrsgpm2rqqncept",
 ];
 try {
-  const [ada, ben, cy, dee, eve, fay, phone] = await Promise.all(["Ada", "Ben", "Cy", "Dee", "Eve", "Fay", "Ada's phone"].map((name) => person(name, url)));
+  const [ada, ben, cy, dee, eve, fay, gus, hal, phone, second] = await Promise.all(["Ada", "Ben", "Cy", "Dee", "Eve", "Fay", "Gus", "Hal", "Ada's phone", "Hal's phone"].map((name) => person(name, url)));
   const alone = lonely();
-  const early = [ada, ben, cy, dee, fay];
+  const early = [ada, ben, cy, dee, fay, gus, hal];
   await Promise.all(early.map((p) => p.visit()));
   await ada.until("What should");
   await ada.shot("take");
@@ -99,8 +108,9 @@ try {
   await ada.shot("pay");
   await ada.press("Check it in the official wallet");
   // Cy pays for two votes and a half, Dee doesn't pay yet
-  await Promise.all([ada.press("Pay with pretend coins"), ben.press("Pay with pretend coins"), cy.pay(25_000_000), fay.pay(10_000_000)]);
-  await Promise.all([ada, ben, cy, fay].map((p) => p.until("You’re in. Now choose.")));
+  await Promise.all([ada.press("Pay with pretend coins"), ben.press("Pay with pretend coins"), cy.pay(25_000_000), fay.pay(10_000_000), gus.pay(5_000_000), hal.pay(40_000_000)]);
+  await Promise.all([ada, ben, cy, fay, hal].map((p) => p.until("You’re in. Now choose.")));
+  await gus.until("This card holds too little.");
   await ada.press("Save my card");
   await ada.shot("choose");
   // Ada chooses and changes her mind, Ben chooses and closes the page, Cy chooses and will lose the connection
@@ -116,6 +126,17 @@ try {
   await ada.press("Change my answer");
   await ada.until("You’re in. Now choose.");
   await Promise.all([ada, ben, cy, fay].map((p, i) => p.choose([1, 1, 3, 1][i], "Fold it up").then(() => p.until("Your vote is waiting."))));
+  // Hal has four votes, and his ballot numbers start so high that any other device of his will begin below them
+  const { numbers: _, votes: __, ...halsCard } = await hal.mine();
+  writeFileSync(join(downloads, "hal.json"), JSON.stringify({ paper: (await (await fetch(`${url}/api/ballot`)).json()).hash, ...halsCard }));
+  await hal.page.evaluate(() => {
+    const [key, card] = Object.entries(localStorage).find(([k]) => /^somebody \w+$/.test(k));
+    const numbers = Object.fromEntries([0, 1, 2, 3].map((nth) => [`0.${nth}`, 4_000_000_000 + 1000 * nth]));
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(card), numbers }));
+  });
+  await hal.page.reload({ waitUntil: "networkidle0" });
+  await hal.choose(2, "Fold it up");
+  await hal.until("Your vote is waiting.");
   // the server leaves every card off the list that it sends to Fay, to see what she does
   const shorten = async (r) => {
     if (!r.url().endsWith("/api/file")) return r.continue();
@@ -125,6 +146,7 @@ try {
   };
   await fay.page.setRequestInterception(true);
   fay.page.on("request", shorten);
+  const bens = (await ben.mine()).address;
   await ben.page.goto("about:blank");
   let posts = 0;
   const cut = (r) => (r.url().endsWith("/api/ballots") && ++posts === 2 ? r.abort() : r.continue());
@@ -143,27 +165,30 @@ try {
 
   // the doors close: too late for Dee, who pays anyway, and for Eve
   await dee.until("The doors have closed.");
-  await dee.pay(10_000_000);
+  await Promise.all([dee.pay(10_000_000), gus.pay(10_000_000)]);
   await eve.visit();
   await eve.until("The doors have closed.");
   await eve.shot("shut");
 
   // Nobody touches Ada’s page or Cy’s. Both votes go in by themselves, Cy’s after the connection dropped halfway.
   await Promise.all([ada, cy].map((p) => p.until("Somebody voted.")));
-  expect("the connection did drop", posts === 4);
+  expect("the connection did drop, and only the missing vote was sent again", posts === 3);
   cy.page.off("request", cut);
   await cy.page.setRequestInterception(false);
   expect("Cy has two votes", Object.values((await cy.mine()).votes).map((v) => v.answer).join() === "2,2");
-  expect("the crowd is the cards that can vote, and not Dee’s", (await ada.text()).includes("it was one of 14 cards."));
+  expect("the crowd is the cards that can vote, and not Dee’s", (await ada.text()).includes("it was one of 15 cards."));
   const voted = await where(ada);
   expect("a vote that is in says so", voted["Your answer"] === "posted" && voted["In the box"] === "yes");
-  await dee.until("Your card came too late.");
+  await dee.until("Your card can’t vote.");
+  // Gus had 5 NOID on his card when the doors closed, and 10 more came too late
+  await gus.until("Your card can’t vote.");
+  expect("Gus is told what his card held", (await gus.text()).includes("it held 5 NOID, and a vote takes 10 NOID"));
   // Fay's page must not vote, and must not try again when the server sends the whole list after all
-  await fay.until("Your card isn’t on the list.");
+  await fay.until("Your card can’t vote.");
   fay.page.off("request", shorten);
   await fay.page.setRequestInterception(false);
   await fay.page.reload({ waitUntil: "networkidle0" });
-  await fay.until("Your card isn’t on the list.");
+  await fay.until("Your card can’t vote.");
   await pause(1500);
   expect("Fay’s page sends nothing that would show which card is hers", !fay.sent.some((r) => r.includes("/api/ballots")));
   await pause(1400);
@@ -183,18 +208,39 @@ try {
       await phone.until("Somebody voted.");
     })(),
     (async () => {
-      // opening the page again is enough for Ben’s vote to go in; then he changes it
+      // Opening the page again is enough for Ben’s vote to go in, even if the server hides his card from the public
+      // list to see who stops there. Then he changes it.
+      const hide = async (r) => {
+        if (!r.url().endsWith("/api/cards")) return r.continue();
+        const list = await (await fetch(r.url())).json();
+        r.respond({ contentType: "application/json", body: JSON.stringify(list.filter((c) => c.address !== bens)) });
+      };
+      await ben.page.setRequestInterception(true);
+      ben.page.on("request", hide);
       await ben.visit();
       await ben.until("Somebody voted.");
+      ben.page.off("request", hide);
+      await ben.page.setRequestInterception(false);
       await ben.press("Change my vote");
       await ben.until("Changed your mind?");
       await ben.choose(2);
       await ben.until("Somebody voted.");
     })(),
+    (async () => {
+      // Hal changes his four votes from another device. Each one is told that the box has a newer one.
+      await hal.until("Somebody voted.");
+      await second.visit();
+      const [chooser] = await Promise.all([second.page.waitForFileChooser(), second.press("I already have a card")]);
+      await chooser.accept([join(downloads, "hal.json")]);
+      await second.until("Say what you really think.");
+      await second.choose(1);
+      await second.until("Somebody voted.");
+      expect("all four of Hal’s votes went in above the old ones", Object.values((await second.mine()).votes).filter((v) => v.answer === 0 && v.number > 4_000_000_000).length === 4);
+    })(),
     alone,
   ]);
 
-  const all = [ada, ben, cy, dee, eve, fay, phone];
+  const all = [ada, ben, cy, dee, eve, fay, gus, hal, phone, second];
   await Promise.all(all.map((p) => p.until("The box is open.")));
   await pause(1200);
   await ben.shot("open");
@@ -206,12 +252,12 @@ try {
   await ben.shot("count");
   for (const p of all) {
     const totals = await p.page.$$eval("#tallies output", (every) => every.map((o) => Number(o.value)));
-    expect(`the count is 3, 4, 4, 3 and not ${totals}`, String(totals) === "3,4,4,3");
+    expect(`the count is 7, 4, 4, 3 and not ${totals}`, String(totals) === "7,4,4,3");
   }
   const verdict = (p) => p.page.$eval("#count-status", (e) => e.textContent);
   for (const p of all) expect("the recount says that it matches", (await verdict(p)).startsWith("Your count matches the published one."));
   const facts = await eve.page.$$eval("#facts dd", (every) => every.map((e) => e.textContent.trim()));
-  expect(`the record is right for someone who never took a card: ${facts.slice(0, 3)}`, facts[0] === "14, with 15 votes" && facts[1] === "14" && facts[2] === "500,040");
+  expect(`the record is right for someone who never took a card: ${facts.slice(0, 3)}`, facts[0] === "15, with 19 votes" && facts[1] === "18" && facts[2] === "500,040");
   const block = await eve.page.$eval("#facts a", (a) => fetch(a.href).then((r) => r.json()));
   expect("the record links to its block", /^[0-9a-f]{64}$/.test(block.state_root));
   const marked = async (p) => (await p.page.$$("#tallies .mine")).length;
@@ -220,10 +266,10 @@ try {
   expect("Eve has no vote to see", !(await verdict(eve)).includes("yours") && (await marked(eve)) === 0);
   expect("the button goes once it has been used", await ben.page.$eval("#count-start", (e) => e.offsetParent === null));
 
-  for (const p of [ada, ben, cy, dee, fay]) {
+  for (const p of [ada, ben, cy, dee, fay, gus, hal]) {
     await p.page.waitForFunction(() => document.querySelector("#beside p").textContent === "Your coins are home.", { timeout: 30000 });
   }
-  await eve.page.waitForFunction(() => document.querySelectorAll("#facts dd")[3].textContent === "15 of 15", { timeout: 30000 });
+  await eve.page.waitForFunction(() => document.querySelectorAll("#facts dd")[3].textContent === "17 of 17", { timeout: 30000 });
   await eve.page.$eval("#facts", (e) => e.scrollIntoView({ block: "center" }));
   await pause(500);
   await eve.shot("facts");
@@ -233,7 +279,7 @@ try {
   // catch a browser that handed out bad random numbers.
   const known = new Set();
   const { ballots } = await (await fetch(`${url}/api/results`)).json();
-  expect("no two ballots share a number, so nobody can tell which belong together", new Set(ballots.map((b) => b.sequence)).size === 14 && ballots.every((b) => b.sequence > 1000));
+  expect("no two ballots share a number, so nobody can tell which belong together", new Set(ballots.map((b) => b.sequence)).size === 18 && ballots.every((b) => b.sequence > 1000));
   const [one, two] = Object.values((await cy.mine()).votes).map((v) => v.number);
   expect("nor do Cy’s two votes have numbers that look related", Math.abs(one - two) > 1000);
   for (const { tag } of ballots) {
@@ -280,6 +326,10 @@ try {
     lie(ben, (told) => (told.ballots = [])).then(async () => {
       expect("Ben is told that his vote is missing, without pressing anything", (await verdict(ben)).startsWith("Your own vote is missing"));
       expect("and can still count", await ben.page.$eval("#count-start", (e) => e.offsetParent !== null));
+    }),
+    lie(phone, (told) => ([told.ballots[0].sequence, told.ballots[1].sequence] = [told.ballots[1].sequence, told.ballots[0].sequence])).then(async () => {
+      await phone.press("Count them yourself");
+      await phone.page.waitForFunction(() => /did not pass/.test(document.querySelector("#count-status").textContent), { timeout: 20000 });
     }),
     lie(dee, (told) => told.counts[0].pop()).then(async () => expect("a count that doesn’t fit the paper is refused", (await verdict(dee)).includes("doesn’t fit the ballot paper"))),
   ]);

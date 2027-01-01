@@ -16,8 +16,8 @@ export interface Status {
   open: boolean;
 }
 
+/** A ballot paper that the browser library has already judged, with the same rules as the server. */
 export interface PaperText {
-  somebody: number;
   title: string;
   questions: { ask: string; answers: string[] }[];
   micronoid_per_ballot: number;
@@ -28,16 +28,6 @@ export interface PaperText {
   closes: number;
   ends: number;
 }
-
-/** The same limits as Paper::read in server/src/paper.rs. A page must not trust a paper because a server sent it. */
-export const sensible = (p: PaperText) =>
-  p.somebody === 1 &&
-  [1, 2, 3].includes(p.questions.length) &&
-  p.questions.every((q) => q.answers.length >= 2 && q.answers.length <= 12) &&
-  [p.micronoid_per_ballot, p.opens, p.closes, p.ends].every((n) => Number.isSafeInteger(n) && n > 0) &&
-  p.opens + 18 < p.closes &&
-  p.closes < p.ends &&
-  p.ends - p.opens <= 100_000;
 
 export interface PaidCard {
   address: string;
@@ -64,7 +54,8 @@ async function ask(path: string, init?: RequestInit) {
   });
   if (reply.ok) return reply;
   const said = await reply.json().catch(() => null);
-  throw trouble(said?.problem ?? "The ballot box didn’t answer.", reply.status === 429 || reply.status >= 500, said?.sequence);
+  const newer = reply.status === 409 && Number.isInteger(said?.sequence) && said.sequence >= 0 && said.sequence < 2 ** 32;
+  throw trouble(String(said?.problem ?? "The ballot box didn’t answer."), reply.status === 429 || reply.status >= 500, newer ? said.sequence : undefined);
 }
 
 const json = async <T>(path: string): Promise<T> => (await ask(path)).json();
@@ -97,6 +88,10 @@ export const explained = (rehearsal: boolean, height: number) =>
 /** What it says, so that nobody has to take our word for a block. */
 export async function explorer(rehearsal: boolean, height: number): Promise<{ hash: string; state_root: string }> {
   const reply = await fetch(explained(rehearsal, height)).catch(() => undefined);
-  if (!reply?.ok) throw new Error("We can’t reach the public block explorer, so we can’t check the block. We’ll keep trying.");
-  return reply.json();
+  const block = reply?.ok && (await reply.json().catch(() => null));
+  if (!block) throw new Error("We can’t reach the public block explorer, so we can’t check the block. We’ll keep trying.");
+  if (block.height !== height || ![block.hash, block.state_root].every((h) => /^[0-9a-f]{64}$/.test(h))) {
+    throw new Error("The public block explorer gave an answer that makes no sense. We’ll keep trying.");
+  }
+  return block;
 }

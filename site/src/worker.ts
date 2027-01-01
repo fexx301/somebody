@@ -10,7 +10,7 @@ interface Ballots {
   cast(card: number, nth: number, answer: number, sequence: number): number;
   cheat(kind: number, card: number, answer: number): number;
   check(): number;
-  open_paper(ends: bigint, unit: bigint): number;
+  open_paper(): number;
   take_card(): number;
   find_card(file: number): number;
   vote(nth: number, question: number, answer: number, sequence: number): number;
@@ -24,7 +24,7 @@ export type Job =
   | { op: "cheat"; kind: number; card: number; answer: number }
   | { op: "check"; ballot: Uint8Array }
   // a live ballot
-  | { op: "open"; paper: string; ends: number; unit: number }
+  | { op: "open"; paper: string }
   | { op: "take"; seat: Uint8Array; home: string }
   | { op: "find"; file: Uint8Array; list: string }
   | { op: "vote"; nth: number; question: number; answer: number; sequence: number }
@@ -69,7 +69,7 @@ function run(job: Job): number {
       return wasm.check();
     case "open":
       give(new TextEncoder().encode(job.paper));
-      return wasm.open_paper(BigInt(job.ends), BigInt(job.unit));
+      return wasm.open_paper();
     case "take":
       give(job.seat, new TextEncoder().encode(job.home));
       return wasm.take_card();

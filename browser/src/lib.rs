@@ -163,7 +163,7 @@ pub extern "C" fn check() -> i32 {
 /// A live ballot, as one voter's browser holds it.
 #[derive(Default)]
 struct Live {
-    paper: Option<Paper>,
+    paper: Option<somebody_paper::Paper>,
     card: Option<Card>,
     /// The voter's coin, and the State root it was found under.
     coin: Option<(Coin, [u8; 32])>,
@@ -191,15 +191,20 @@ fn said(result: Result<Vec<u8>, &str>) -> i32 {
     }
 }
 
-/// Opens a ballot paper: its exact text is in the buffer. Leaves the hash, which is the ballot's name.
+/// Opens a ballot paper: its exact text is in the buffer. Leaves the hash, which is the ballot's name. A paper
+/// that makes no sense is refused by the same rules that the server uses.
 #[no_mangle]
-pub extern "C" fn open_paper(ends: u64, unit: u64) -> i32 {
-    let hash = BUFFER.with_borrow(|b| *blake3::hash(b).as_bytes());
-    let paper = Paper { hash, ends, unit };
-    answer(paper.check().map(|()| {
-        LIVE.set(Live { paper: Some(paper), ..Live::default() });
-        hash.to_vec()
-    }))
+pub extern "C" fn open_paper() -> i32 {
+    LIVE.set(Live::default());
+    let text = BUFFER.with_borrow(|b| String::from_utf8_lossy(b).into_owned());
+    match somebody_paper::Paper::read(&text) {
+        Ok(paper) => {
+            let hash = paper.terms.hash;
+            LIVE.with_borrow_mut(|live| live.paper = Some(paper));
+            put(&hash)
+        }
+        Err(why) => -put(why.to_string().as_bytes()),
+    }
 }
 
 /// Takes a seat: 32 secret bytes, then the return address as text. Leaves the card's address and the public
@@ -210,7 +215,7 @@ pub extern "C" fn take_card() -> i32 {
         let (seat, home) = b.split_first_chunk::<32>().ok_or("There is no seat.")?;
         let home = read(home).ok_or("That isn’t a Parano1d address. They start with o1 and have about 60 characters.")?;
         LIVE.with_borrow_mut(|live| {
-            let paper = live.paper.ok_or("There is no ballot paper.")?;
+            let paper = live.paper.as_ref().ok_or("There is no ballot paper.")?.terms;
             let card = Card { seat: *seat, home };
             let text = format!("{} {}", show(&card.address(&paper)), show(&card.public_seat()));
             live.card = Some(card);
@@ -243,7 +248,7 @@ pub extern "C" fn find_card(file: usize) -> i32 {
         let (file, list) = b.split_at_checked(file).ok_or("The list of cards is damaged.")?;
         let cards = Cards::from_bytes(file).ok_or("The list of cards is damaged.")?;
         LIVE.with_borrow_mut(|live| {
-            let paper = live.paper.ok_or("There is no ballot paper.")?;
+            let paper = live.paper.as_ref().ok_or("There is no ballot paper.")?.terms;
             live.coin = live.card.as_ref().and_then(|card| cards.find(&card.address(&paper))).map(|coin| (coin, cards.root));
             let amount = live.coin.as_ref().map_or(0, |(coin, _)| coin.amount).to_le_bytes();
             let (crowd, votes) = crowd(&paper, &cards, list);
@@ -261,7 +266,7 @@ pub extern "C" fn vote(nth: u8, question: u16, answer_number: u16, sequence: u32
         let (Some(paper), Some(card), Some((coin, root))) = (&live.paper, &live.card, &live.coin) else {
             return Err(Error::CardNotFound);
         };
-        Ok(Ballot::cast(paper, card, coin, root, nth, choice)?.to_bytes())
+        Ok(Ballot::cast(&paper.terms, card, coin, root, nth, choice)?.to_bytes())
     }))
 }
 
@@ -272,9 +277,12 @@ pub extern "C" fn count() -> i32 {
     let counted = BUFFER.with_borrow(|b| {
         let (root, ballot) = b.split_first_chunk::<32>().ok_or(Error::NotABallot)?;
         let ballot = Ballot::from_bytes(ballot)?;
-        let paper = LIVE.with_borrow(|live| live.paper).ok_or(Error::BadPaper)?;
-        ballot.check(&paper, &[*root])?;
         let Choice { question, answer, sequence } = ballot.choice;
+        LIVE.with_borrow(|live| {
+            let paper = live.paper.as_ref().ok_or(Error::BadPaper)?;
+            ballot.check(&paper.terms, &[*root])?;
+            paper.has(question, answer).then_some(()).ok_or(Error::Refused("the answer isn't on the paper"))
+        })?;
         Ok([&ballot.tag[..], &question.to_le_bytes(), &answer.to_le_bytes(), &sequence.to_le_bytes()].concat())
     });
     answer(counted)
@@ -308,11 +316,18 @@ mod tests {
 
     #[test]
     fn a_live_ballot() {
-        let json = br#"{"title":"a paper"}"#;
+        let json = r#"{"somebody":1,"title":"a paper","questions":[{"ask":"Yes?","answers":["Yes","No"]}],"#.to_string()
+            + r#""micronoid_per_ballot":10000000,"crowd":10,"opens":449010,"closes":449900,"ends":450000}"#;
+        let json = json.as_bytes();
         give(&[json]);
-        assert!(open_paper(450_000, 0) < 0 && open_paper(450_000, u64::MAX) < 0, "a vote must cost something possible");
+        assert!(open_paper() > 0);
+        // a paper that the server would refuse, and nothing of the one before it stays
+        give(&[json.iter().map(|b| if *b == b'1' { b'0' } else { *b }).collect::<Vec<u8>>().as_slice()]);
+        assert!(open_paper() < 0);
+        give(&[&[5; 32], show(&[9; 32]).as_bytes()]);
+        assert!(take_card() < 0);
         give(&[json]);
-        open_paper(450_000, 10 * NOID);
+        open_paper();
         let paper = Paper { hash: text().try_into().unwrap(), ends: 450_000, unit: 10 * NOID };
         assert_eq!(paper.hash, *blake3::hash(json).as_bytes());
 
@@ -363,6 +378,11 @@ mod tests {
         give(&[&[0; 32], &ballot]);
         assert!(count() < 0, "a root that does not count");
         give(&[&ballot[..20]]);
+        assert!(count() < 0);
+        // a true proof for an answer that isn't on the paper
+        assert!(vote(0, 0, 2, 1) > 300_000);
+        let ballot = text();
+        give(&[&root, &ballot]);
         assert!(count() < 0);
     }
 
