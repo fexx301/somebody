@@ -3,6 +3,7 @@ import { cheats } from "./cheats";
 import { openBox, othersVote } from "./count";
 import { $ } from "./dom";
 import { hall } from "./doors";
+import { type PaperText, status } from "./server";
 
 hall($("#doors"), $("#title"));
 booth($("#stage"), $("#beside"), openBox);
@@ -14,3 +15,16 @@ new IntersectionObserver(([entry], watcher) => {
   watcher.disconnect();
   othersVote();
 }).observe($("#stage"));
+
+// If a ballot is running here, the front page leads to it.
+status().then(
+  (now) => {
+    const paper: PaperText = JSON.parse(now.paper);
+    const over = now.tip > paper.closes;
+    const way = $<HTMLAnchorElement>("#way-in");
+    way.href = `/ballot/#${now.hash.slice(0, 16)}`;
+    way.textContent = over ? "See the count" : "Take a card";
+    $("#way-in-note").textContent = `${over ? "The last ballot asked" : "Now asking"}: ${paper.questions[0].ask}`;
+  },
+  () => {},
+);

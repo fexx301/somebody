@@ -74,6 +74,7 @@ pub fn router(app: Arc<App>, site: &std::path::Path) -> Router {
         .route("/api/results", get(results))
         .route("/api/ballots/{tag}", get(ballot))
         .route("/api/pretend/v1/blocks/{height}", get(pretend_block))
+        .route("/api/pretend/v1/blocks", get(pretend_tip))
         .merge(sending)
         .with_state(app)
         .fallback_service(ServeDir::new(site))
@@ -204,4 +205,8 @@ async fn pretend_block(State(app): State<Arc<App>>, Path(height): Path<u64>) -> 
         || not_yet("There is no such block."),
         |b| Json(json!({ "height": b.height, "hash": hex::encode(b.hash), "state_root": hex::encode(b.root) })).into_response(),
     ))
+}
+
+async fn pretend_tip(State(app): State<Arc<App>>) -> Result<Response, Problem> {
+    Ok(Json(json!([{ "height": app.book.status()?.tip }])).into_response())
 }

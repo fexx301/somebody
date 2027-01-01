@@ -16,7 +16,8 @@ try {
   const phone = Number(width) < 700;
   await page.setViewport({ width: Number(width), height: Number(height), deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, isMobile: phone });
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
-  page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
+  // the front page asks whether a ballot is running; here there is no server to answer
+  page.on("console", (m) => m.type() === "error" && !m.location().url?.includes("/api/") && problems.push(`console: ${m.text()}`));
   let n = 0;
   const shot = async (name) => shots && (await page.screenshot({ path: `${shots}/${width}-${String(n++).padStart(2, "0")}-${name}.png` }));
   const text = (selector) => page.$eval(selector, (e) => e.textContent);

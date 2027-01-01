@@ -15,10 +15,9 @@ pub struct Pretend(Mutex<World>);
 
 struct World {
     coins: BTreeMap<u32, Entry>,
-    /// Hash and State root of each block since `first`.
-    blocks: Vec<([u8; 32], [u8; 32])>,
+    /// Hash, State root and time of each block since `first`.
+    blocks: Vec<([u8; 32], [u8; 32], f64)>,
     first: u64,
-    started: u64,
     made: u64,
     /// Payments and returns waiting for the next block.
     pending: Vec<Change>,
@@ -34,8 +33,7 @@ const RETURN_FEE: u64 = 5_800;
 impl Pretend {
     /// Starts at this block, with some other people's coins already about.
     pub fn new(height: u64) -> Self {
-        let mut world =
-            World { coins: BTreeMap::new(), blocks: vec![], first: height, started: now(), made: 1_000_000, pending: vec![] };
+        let mut world = World { coins: BTreeMap::new(), blocks: vec![], first: height, made: 1_000_000, pending: vec![] };
         for i in 0..60u64 {
             world.add(*blake3::hash(&i.to_le_bytes()).as_bytes(), 1_000_000 * (i + 1));
         }
@@ -77,8 +75,8 @@ impl Pretend {
     }
 }
 
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
 impl World {
@@ -97,7 +95,7 @@ impl World {
         let root = tree(&self.coins, &[]).0;
         let last = self.blocks.last().map_or([0; 32], |b| b.0);
         let hash = *blake3::hash(&[&last[..], &root, &self.tip().to_le_bytes()].concat()).as_bytes();
-        self.blocks.push((hash, root));
+        self.blocks.push((hash, root, now()));
     }
 
     fn tip(&self) -> u64 {
@@ -110,9 +108,9 @@ impl Node for Pretend {
         let mut world = self.0.lock().unwrap();
         let slot = |place: u32, e: &Entry| json!({ "slot_index": place, "value": e.coin as u64, "creation_id": (e.coin >> 64) as u64, "owner": address::show(&e.owner), "empty": false });
         let block = |w: &World, height: u64| {
-            let (hash, root) = w.blocks.get(height.checked_sub(w.first)? as usize)?;
+            let (hash, root, time) = w.blocks.get(height.checked_sub(w.first)? as usize)?;
             Some(
-                json!({ "height": height, "hash": hex::encode(hash), "state_root": hex::encode(root), "timestamp": w.started + (height - w.first) * 30 }),
+                json!({ "height": height, "hash": hex::encode(hash), "state_root": hex::encode(root), "timestamp": *time as u64 }),
             )
         };
         Ok(match method {

@@ -16,19 +16,50 @@ Only the experiments in [`december/`](december/README.md). There was no product,
 |---|---|
 | [`proof/`](proof/src) | Makes and checks ballots. [How it works](docs/PROOF.md) |
 | [`browser/`](browser/src/lib.rs) | The same code for browsers, and a whole practice ballot |
+| [`server/`](server/src) | Runs a live ballot next to a Parano1d node, recounts one, and sends cards home |
 | [`site/`](site/src) | The website. Every vote, count and cheat on the practice page is real; only its coins are pretend |
 
 ## Try it
 
-You need Rust and Node 22 or later. To run the page's own check you also need Chrome.
+You need Rust, a C compiler and libclang, and Node 22 or later. The pages' own checks also need Chrome.
 
 ```sh
-cargo test                  # every rule, and the attack it stops
-cd site && npm install
-npm run wasm && npm run build
-npx vite preview            # then open the address it prints
-node check.mjs              # votes, counts and cheats like a visitor
+./check.sh                  # every rule, every attack, and a whole ballot on a pretend chain
+
+cd site && npm install && npm run wasm && npm run build && cd ..
+cargo build --release
+./target/release/somebody rehearse --site site/dist
 ```
+
+Open the address it prints. That is a whole live ballot with pretend coins: take a card, pay it, vote, and watch the box open about four minutes later. Two more checks walk through the site in real Chrome: `node check.mjs` and `node check-live.mjs`, both in `site/`.
+
+## Count a ballot again, without trusting us
+
+```sh
+somebody recount https://the-ballot-site
+```
+
+It downloads every ballot, looks up the blocks at a public explorer, checks each proof on your computer, and says whether the count matches.
+
+## Get cards home without us
+
+Anyone can send finished cards home. Load the official Parano1d program with the published wallet key below, then:
+
+```sh
+somebody home https://the-ballot-site --node http://127.0.0.1:9601
+```
+
+The published key is the 32 letters `somebody: sends cards home only.` As 64 hex digits: `736f6d65626f64793a2073656e647320636172647320686f6d65206f6e6c792e`. It can do nothing else: the chain lets each coin go only to the address inside its card, and only after the vote. Never keep coins of your own under it.
+
+## Run a ballot
+
+```sh
+somebody paper ballot.json          # checks the paper and prints its name
+somebody serve --paper ballot.json --folder data --site site/dist \\
+  --node http://127.0.0.1:9601 --node-data ~/.parano1d/data --send-home
+```
+
+Put a web server with HTTPS in front of it. It keeps no logs, no times and no network addresses. Limits per visitor are held in memory for a minute.
 
 ## What it does not promise
 

@@ -36,6 +36,10 @@
   margin: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html {
   background: var(--room);
   scroll-behavior: smooth;
@@ -1303,4 +1307,130 @@ body > footer .logo {
 
 h2[tabindex]:focus {
   outline: none;
+}
+
+/* ---- the live ballot ---- */
+
+.live {
+  min-height: 100svh;
+  padding-top: clamp(110px, 15vh, 150px);
+}
+
+.live .beside h2 {
+  font-size: clamp(2.2rem, 4.4vw, 3.9rem);
+}
+
+.beside .note {
+  margin-top: 26px;
+  font-size: 0.98rem;
+}
+
+.beside .note + .row,
+.beside .row + .row {
+  margin-top: 14px;
+}
+
+.slip label {
+  display: block;
+  padding: 26px 0 0;
+  border: 0;
+  font-size: clamp(1.8rem, 3vw, 2.6rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.04;
+  text-wrap: balance;
+  cursor: default;
+}
+
+.slip label:last-of-type {
+  border: 0;
+}
+
+.slip .how {
+  margin-bottom: 26px;
+}
+
+.slip input {
+  position: static;
+  opacity: 1;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 3px solid;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1.12rem;
+  font-weight: 600;
+}
+
+.slip input:focus-visible {
+  outline: none;
+  border-color: var(--light);
+}
+
+.slip input::placeholder {
+  color: #17150f66;
+}
+
+.wrong {
+  min-height: 1.5em;
+  margin-top: 10px;
+  font-weight: 650;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.address {
+  grid-template-columns: 1fr;
+}
+
+.address code {
+  font: inherit;
+  font-size: 1.12rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Everyone who has taken a card. One of them is you, and even you cannot point to which. */
+.everyone {
+  display: grid;
+  justify-items: center;
+  gap: 34px;
+  color: var(--quiet);
+}
+
+.crowd.big {
+  justify-content: center;
+  gap: 18px;
+  max-width: 620px;
+  margin: 0;
+}
+
+.crowd.big .door {
+  --w: 54px;
+}
+
+.crowd.big .door .half {
+  background: linear-gradient(#55514a, #3b3934);
+}
+
+.count-side {
+  display: grid;
+  justify-items: start;
+  gap: 18px;
+}
+
+.question h3 {
+  margin-top: clamp(48px, 8vh, 80px);
+  font-size: clamp(1.5rem, 2.6vw, 2.2rem);
+}
+
+.question .tally {
+  margin-top: 22px;
 }

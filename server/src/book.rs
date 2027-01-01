@@ -161,7 +161,11 @@ impl Book {
         }
         self.settle_files(tip)?;
         let block = self.node.block(tip)?.ok_or_else(|| Problem("The node does not know its newest block.".into()))?;
-        let before = self.node.block(tip.saturating_sub(240))?;
+        // the pace over the last two hours, or the last few blocks of a young chain
+        let before = match self.node.block(tip.saturating_sub(240))? {
+            None => self.node.block(tip.saturating_sub(10))?,
+            known => known,
+        };
         {
             let mut now = self.now.lock().unwrap();
             now.tip = tip;

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vote: Somebody</title>
+    <meta name="description" content="Lock coins, vote, and get them back. Anyone can check the count. Nobody can see who chose what." />
+    <meta name="theme-color" content="#0e0e10" />
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#booth">Skip to the ballot</a>
+
+    <header class="bar">
+      <a class="brand" href="/" aria-label="Somebody, home">
+        <svg class="logo" viewBox="0 0 435 614" aria-hidden="true">
+          <path class="pillar" d="M162 0H81A81 81 0 0 0 0 81v401a81 81 0 0 0 81 81h81z" />
+          <path class="pillar" d="M273 51h81a81 81 0 0 1 81 81v401a81 81 0 0 1-81 81h-81z" />
+          <path class="slit" d="M199 133h36v348h-36z" />
+        </svg>
+        <span>Somebody</span>
+      </a>
+      <nav aria-label="Elsewhere">
+        <a href="/#practice">Practice vote</a>
+        <a href="/#coins">Your coins</a>
+        <a href="/#limits">What we can’t promise</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="booth live" id="booth" aria-label="The ballot">
+        <div class="beside" id="beside" aria-live="polite"></div>
+        <div class="stage" id="stage"></div>
+      </section>
+
+      <section class="count" id="count" aria-labelledby="count-title" hidden>
+        <div class="count-head">
+          <h2 id="count-title"></h2>
+          <div class="count-side">
+            <p id="count-status" aria-live="polite"></p>
+            <button class="button ink" id="count-start" type="button" hidden></button>
+          </div>
+        </div>
+        <div id="tallies"></div>
+      </section>
+    </main>
+
+    <footer>
+      <svg class="logo" viewBox="0 0 435 614" aria-hidden="true">
+        <path class="pillar" d="M162 0H81A81 81 0 0 0 0 81v401a81 81 0 0 0 81 81h81z" />
+        <path class="pillar" d="M273 51h81a81 81 0 0 1 81 81v401a81 81 0 0 1-81 81h-81z" />
+        <path class="slit" d="M199 133h36v348h-36z" />
+      </svg>
+      <p>Built on Parano1d for BEYONDQUANTUM, January 2027.</p>
+    </footer>
+    <script type="module" src="/src/live.ts"></script>
+  </body>
+</html>
