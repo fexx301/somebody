@@ -33,7 +33,8 @@ async function visitor(name) {
   page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
   const until = (words, ms = running ? 180000 : 60000) =>
     page.waitForFunction((w) => document.querySelector("#beside h2")?.textContent.startsWith(w), { timeout: ms }, words).catch(async () => {
-      throw new Error(`${name} waited for “${words}” but saw “${await page.$eval("#beside h2", (e) => e.textContent).catch(() => "nothing")}”`);
+      const kept = await page.evaluate(() => Object.entries(localStorage).map(([k, v]) => `${k.slice(0, 20)} ${v.slice(0, 60)}`)).catch(() => []);
+      throw new Error(`${name} waited for “${words}” but saw “${await page.$eval("#beside h2", (e) => e.textContent).catch(() => "nothing")}” at ${page.url()} with ${kept.join(" | ")}`);
     });
   const press = (text) => page.locator(`::-p-xpath(//button[.="${text}"])`).setTimeout(8000).click();
   const shot = async (what) => {
@@ -46,7 +47,7 @@ async function visitor(name) {
     await page.$eval("#try", (e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
     await pause(400);
     await shot("front");
-    await press("Try all of it with pretend coins");
+    await press("Try the full ballot with pretend coins");
     await page.waitForNavigation({ waitUntil: "networkidle0" });
     await until("Did you eat the last biscuit?");
   };
@@ -67,7 +68,6 @@ try {
   const ben = await visitor("Ben");
   await ben.page.goto(ada.page.url(), { waitUntil: "networkidle0" });
   await ben.until("Did you eat the last biscuit?");
-  await ada.press("No wallet? Use a pretend address");
   await ada.shot("address");
   await ada.press("Make my card");
   await ada.until("Send 10 NOID");
@@ -90,6 +90,18 @@ try {
   await ada.press("Count them yourself");
   await ada.page.waitForFunction(() => document.querySelector("#count-title").textContent === "10 votes. You counted them.", { timeout: 20000 });
   expect("she reads that it is secret", (await ada.page.$eval("#secret", (e) => e.textContent)) === "5 said “Yes, it was me”. Nobody knows who.");
+  // the same votes, as a public vote would show them: her own card and ours lead to one vote each
+  const hersIs = await ada.page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => /^somebody \w+$/.test(k))[1]).address);
+  const pick = () => ada.page.evaluate((address) => [...document.querySelectorAll("#record-cards li")].find((l) => l.textContent.startsWith(address.slice(0, 11))).click(), hersIs);
+  await pick();
+  const lit = () => ada.page.$$eval("#record-ballots .lit", (all) => all.length);
+  expect("her card could be behind any vote", (await lit()) === 10);
+  await ada.page.click("#view label:first-of-type");
+  expect("a public vote would name hers", (await lit()) === 1 && (await ada.page.$eval("#verdict", (e) => e.textContent)).includes("voted “I saw nothing”"));
+  await ada.page.$eval("#record", (e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
+  await pause(600);
+  await ada.shot("public");
+  expect("every other card is ours, and tells too", await ada.page.$$eval("#record-cards li", (all) => all.every((l) => (l.click(), document.querySelector("#verdict").textContent.includes("voted")))));
   expect("her own vote is in there", (await ada.page.$eval("#count-status", (e) => e.textContent)).includes("yours is in there"));
   await ada.page.waitForFunction(() => document.querySelector("#beside p").textContent === "Your coins are home.", { timeout: 30000 });
   const links = await ada.page.$$eval("#facts a", (all) => all.map((a) => new URL(a.href).pathname));

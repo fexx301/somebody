@@ -96,6 +96,8 @@ export const cast = (ballot: Uint8Array): Promise<number | undefined> =>
   );
 export const register = async (home: string, seat: string): Promise<{ address: string; terms: string }> =>
   (await post(`${place}/api/cards`, { home, seat })).json();
+/** Rehearsals only, after the vote: the cards of the voters who are ours, and their votes' tags. */
+export const pretendVoters = () => json<{ card: string; tag: string }[]>(`${place}/api/pretend/voters`);
 export const pretendToPay = (address: string, micronoid: number) => post(`${place}/api/pretend`, { address, micronoid });
 
 /** Where a public block explorer describes a block. Only a rehearsal may use the server's own. */

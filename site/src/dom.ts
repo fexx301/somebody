@@ -22,5 +22,14 @@ export function headline(text: string) {
   return heading;
 }
 
+/** Passes something on: through the phone's own menu, or by copying the words. */
+export async function share(button: HTMLElement, text: string, url: string) {
+  if (typeof navigator.share === "function") return navigator.share({ text, url }).catch(() => {});
+  await navigator.clipboard.writeText(`${text} ${url}`);
+  const before = button.textContent;
+  button.textContent = "Copied";
+  setTimeout(() => (button.textContent = before), 1600);
+}
+
 export const calm = matchMedia("(prefers-reduced-motion: reduce)");
 export const wait = (ms: number) => new Promise((done) => setTimeout(done, calm.matches ? Math.min(ms, 30) : ms));

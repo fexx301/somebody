@@ -4,12 +4,13 @@
 // the public half of its seat, and later receives ballots that name no card. After a card is made, nothing we
 // ask the server says which card is ours.
 import { bar } from "./bar";
-import { $, calm, headline, make, wait } from "./dom";
+import { $, calm, headline, make, share, wait } from "./dom";
 import { crowd } from "./doors";
 import { enter } from "./enter";
 import { mark } from "./mark";
 import { bigDoor, fold, paper as sheet } from "./paper";
 import { hex, pool, tagOf, unhex } from "./pool";
+import { record, said } from "./record";
 import * as server from "./server";
 
 interface Mine {
@@ -266,7 +267,7 @@ function take(same: boolean) {
     <form class="paper slip" novalidate>
       <header><span>Return slip</span><span>${noid(paper.micronoid_per_ballot)}</span></header>
       <label for="home">Where should your coins come home to?</label>
-      <p class="how" id="home-help">Your own Parano1d address. In your wallet: Receive, then Copy address. Your coins can only ever go there, so check it twice.</p>
+      <p class="how" id="home-help"></p>
       <input id="home" name="home" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="o1…" aria-describedby="home-help" />
       <p class="wrong" role="alert"></p>
       <footer><p>We never ask for your wallet’s secret.</p><button class="button ink">Make my card</button></footer>
@@ -288,9 +289,20 @@ function take(same: boolean) {
     }
     press.disabled = false;
   });
+  const [field, help] = [$<HTMLInputElement>("input", form), $("#home-help", form)];
+  const own = "Your own Parano1d address. In your wallet: Receive, then Copy address. Your coins can only ever go there, so check it twice.";
+  help.textContent = own;
   if (paper.pretend) {
-    const lend = quiet("No wallet? Use a pretend address", () => ($<HTMLInputElement>("input", form).value = NOBODY));
-    $(".wrong", form).before(lend);
+    // whoever just wants to look around needs no wallet
+    field.value = NOBODY;
+    help.textContent = "In a real vote, this is your own address. Here we’ve filled in a pretend one, so you need no wallet.";
+    const mine = quiet("Use my own address", () => {
+      field.value = "";
+      field.focus();
+      help.textContent = own;
+      mine.remove();
+    });
+    $(".wrong", form).before(mine);
   }
   stage.replaceChildren(form);
 }
@@ -672,19 +684,36 @@ async function openBox(ready: Promise<void>) {
     }
   };
   await ready;
-  secret(found.counts);
+  if (!secret(found.counts)) return;
+  const tell = $("#share");
+  tell.hidden = false;
+  // never the visitor's own card, mark or answer
+  const [words, url] = paper.pretend
+    ? [`${$("#secret").textContent} Can you work it out?`, `${location.origin}/`]
+    : [`${paper.questions[0].ask} ${$("#secret").textContent} Count the votes yourself:`, location.href];
+  tell.onclick = () => share(tell, words, url);
+  await compare(found);
 }
 
 /** What all of this is for, in one line. Only where it holds: a small crowd or a unanimous answer gives people away. */
 function secret(counts: number[][]) {
-  const [most, second] = [...counts[0]].sort((a, b) => b - a);
-  const mixed = counts.every((answers) => answers.filter(Boolean).length > 1);
-  $("#secret").textContent =
-    !block || block.crowd < Math.max(2, paper.crowd) || !mixed
-      ? ""
-      : counts.length === 1 && most > second
-        ? `${most} said “${paper.questions[0].answers[counts[0].indexOf(most)]}”. Nobody knows who.`
-        : "Nobody knows who voted for what.";
+  const holds = block && block.crowd >= Math.max(2, paper.crowd) && counts.every((answers) => answers.filter(Boolean).length > 1);
+  $("#secret").textContent = !holds ? "" : counts.length === 1 ? said(counts[0], paper.questions[0].answers) : "Nobody knows who voted for what.";
+  return holds;
+}
+
+/**
+ * The whole record, to pick at. Only a rehearsal can also show it as a public vote: its other voters are ours, and the
+ * page knows its own. shortcut: up to 60 cards, which still fit on a page; more need a search.
+ */
+async function compare(found: server.Results) {
+  const could = cards.filter((card) => card.paid <= paper.opens && card.micronoid >= paper.micronoid_per_ballot);
+  if (could.length > 60) return;
+  const from = new Map(paper.pretend ? (await server.pretendVoters()).map((voter) => [voter.tag, voter.card]) : []);
+  const ours = Object.keys(me?.votes ?? {});
+  if (paper.pretend) ours.forEach((tag) => from.set(tag, me!.address));
+  const votes = found.ballots.map((b) => ({ tag: unhex(b.tag), answer: paper.questions[b.question].answers[b.answer], mine: ours.includes(b.tag), card: from.get(b.tag) }));
+  record($("#compare"), could.map((card) => card.address), votes, paper.pretend === true);
 }
 
 /** Downloads every ballot and checks it here, against the one block they must all come from. */

@@ -53,16 +53,21 @@ async function person(name, url) {
     await page.click(`.paper label:nth-of-type(${answer})`);
     await press(button);
   };
+  // a pretend address is there already, and goes when somebody brings their own
+  const home = async (address) => {
+    await page.$eval("#home", (e) => (e.value = ""));
+    await page.type("#home", address);
+  };
   const mine = () => page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => /^somebody \w+$/.test(k))[1]));
   const pay = (micronoid) => mine().then(({ address }) => fetch(`${url}/api/pretend`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address, micronoid }) }));
-  return { page, until, press, shot, text, visit, choose, mine, pay, sent };
+  return { page, home, until, press, shot, text, visit, choose, mine, pay, sent };
 }
 
 /** In an empty hall, a vote chosen early must not go in by itself. */
 async function lonely() {
   const zoe = await person("Zoe", empty.url);
   await zoe.visit();
-  await zoe.page.type("#home", homes[0]);
+  await zoe.home(homes[0]);
   await zoe.press("Make my card");
   await zoe.until("Send 10 NOID");
   await zoe.press("Pay with pretend coins");
@@ -101,12 +106,12 @@ try {
   await ada.until("What should");
   await ada.shot("take");
 
+  await ada.press("Use my own address");
   await ada.page.type("#home", "o1thisiswrong");
   await ada.press("Make my card");
   await ada.page.waitForFunction(() => document.querySelector(".wrong").textContent.includes("isn’t a Parano1d address"));
-  await ada.page.$eval("#home", (e) => (e.value = ""));
   await Promise.all(early.map(async (p, i) => {
-    await p.page.type("#home", homes[i % 3]);
+    await p.home(homes[i % 3]);
     await p.press("Make my card");
     await p.until("Send 10 NOID");
   }));
@@ -264,6 +269,12 @@ try {
   const verdict = (p) => p.page.$eval("#count-status", (e) => e.textContent);
   for (const p of all) expect("the recount says that it matches", (await verdict(p)).startsWith("Your count matches the published one."));
   for (const p of all) expect("a rehearsal says so, to the end", await p.page.$eval("#pretend", (e) => e.getBoundingClientRect().bottom === innerHeight && e.textContent.includes("pretend")));
+  // a rehearsal can show what a public vote would tell about our own voters, but it doesn't know the visitors' votes
+  await eve.page.click("#view label:first-of-type");
+  const answers = await eve.page.$$eval("#record-cards li", (all) => all.map((l) => (l.click(), [l.textContent.slice(0, 11), document.querySelector("#verdict").textContent])));
+  const hers = (await ada.mine()).address.slice(0, 11);
+  expect("not even a rehearsal knows what a visitor chose", answers.find(([card]) => card === hers)[1].includes("Not even we can say"));
+  expect("and it knows our own voters", answers.filter(([, words]) => words.includes("voted “")).length === 10);
   const facts = await eve.page.$$eval("#facts dd", (every) => every.map((e) => e.textContent.trim()));
   expect(`the record is right for someone who never took a card: ${facts.slice(0, 3)}`, facts[0] === "15, with 19 votes" && facts[1] === "18" && facts[2] === "500,040");
   const block = await eve.page.$eval("#facts a", (a) => fetch(a.href).then((r) => r.json()));
