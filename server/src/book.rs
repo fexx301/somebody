@@ -138,6 +138,15 @@ impl Book {
         Ok((card, terms))
     }
 
+    /// Takes in a card from a copy of another server's list, for when that server is lost. Do so before the first
+    /// look at the chain: whoever isn't known when the doors are read can't vote.
+    pub fn adopt(&self, home: &[u8; 32], seat: &[u8; 32]) -> Result<()> {
+        let card = card_address(&self.paper.terms, seat, home);
+        let db = self.db.lock().unwrap();
+        db.execute("INSERT OR IGNORE INTO cards (address, home, seat) VALUES (?1, ?2, ?3)", params![card, home, seat])?;
+        Ok(())
+    }
+
     /// Looks at the chain. Call it often; it does nothing until there is a new block.
     pub fn look(&self) -> Result<()> {
         let tip = self.node.tip()?;

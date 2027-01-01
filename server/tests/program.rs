@@ -138,6 +138,22 @@ fn a_ballot_over_http() {
     program.until("all three paid", || program.get("/api/cards").as_array().unwrap().len() == 3);
     assert_eq!(program.ask("/api/file", None, false).0, 404);
 
+    // with a copy of the list, cards can go home even when the site is gone
+    let copy = std::env::temp_dir().join(format!("somebody-copy-{}", std::process::id()));
+    std::fs::create_dir_all(&copy).unwrap();
+    for what in ["ballot", "cards"] {
+        std::fs::write(copy.join(format!("{what}.json")), program.get(&format!("/api/{what}")).to_string()).unwrap();
+    }
+    let home = |folder: &std::path::Path| {
+        let run = Command::new(PROGRAM).arg("home").arg(folder).args(["--node", "http://127.0.0.1:1"]).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    let (_, why) = home(&copy);
+    assert!(why.contains("127.0.0.1:1"), "it got as far as asking the node: {why}");
+    let (_, why) = home(&copy.join("nothing"));
+    assert!(why.contains("ballot.json"), "{why}");
+    std::fs::remove_dir_all(&copy).unwrap();
+
     // the box: they all download the same file, and vote
     program.until("a block to vote from", || program.ask("/api/file", None, false).0 == 200);
     let cards = Cards::from_bytes(&program.ask("/api/file", None, false).1).unwrap();

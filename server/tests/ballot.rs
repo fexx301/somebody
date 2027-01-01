@@ -1,6 +1,7 @@
 //! A whole ballot on a pretend chain: the same server code, with every block and payment under our control.
 
 use somebody::{
+    address,
     book::{Book, Recount},
     node::Node,
     paper::{Paper, Question, Text},
@@ -330,6 +331,37 @@ fn the_doors_can_be_read_late_but_not_too_late() {
 }
 
 /// The chain can step back a block or two. A box that has been opened must not close again and take votes.
+/// The server burns down after the doors have closed. All that is left is a copy of its public list of cards.
+#[test]
+fn another_server_takes_over() {
+    let hall = Hall::open("lost");
+    let voters: Vec<Card> = (1..=3).map(|n| hall.voter(n, 10 * NOID)).collect();
+    hall.until(1_022);
+    let copy = hall.book.cards().unwrap();
+    assert_eq!(copy.len(), 3);
+
+    let folder = hall.folder.join("another");
+    std::fs::create_dir_all(&folder).unwrap();
+    let paper = Paper::read(&hall.book.paper.json).unwrap();
+    let another = Hall {
+        chain: hall.chain.clone(),
+        book: Book::open(paper, hall.chain.clone(), &folder.join("ballot.sqlite")).unwrap(),
+        folder,
+    };
+    for card in &copy {
+        another.book.adopt(&address::read(&card.home).unwrap(), &address::read(&card.seat).unwrap()).unwrap();
+    }
+    another.until(1_040);
+    hall.book.look().unwrap();
+    assert!(another.book.file().unwrap().bytes == hall.book.file().unwrap().bytes, "the same crowd to vote from");
+    assert_eq!(another.book.cast(&another.ballot(&voters[0], 0, 1, 1).unwrap()).unwrap(), None);
+    another.until(1_071);
+    assert_eq!(another.book.results().unwrap().unwrap().counts, [[0, 1, 0]]);
+    another.book.send_home(3).unwrap();
+    another.until(1_073);
+    assert!(another.book.cards().unwrap().iter().all(|card| card.home_again), "and every coin comes home");
+}
+
 #[test]
 fn closed_stays_closed() {
     let hall = Hall::open("closed");

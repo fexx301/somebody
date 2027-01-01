@@ -43,7 +43,13 @@ impl Official {
 impl Node for Official {
     fn call(&self, method: &str, params: Value) -> Result<Value> {
         let request = json!({ "jsonrpc": "2.0", "id": 1, "method": format!("paranoid_{method}"), "params": params });
-        let mut reply: Value = self.agent.post(&self.url).send_json(request)?.body_mut().read_json()?;
+        let mut reply: Value = self
+            .agent
+            .post(&self.url)
+            .send_json(request)
+            .map_err(|e| Problem(format!("The node at {}: {e}", self.url)))?
+            .body_mut()
+            .read_json()?;
         match reply.get("error") {
             Some(error) => problem(error["message"].as_str().unwrap_or("The node refused.")),
             None => Ok(reply["result"].take()),

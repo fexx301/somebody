@@ -17,8 +17,10 @@ const HELP: &str = "\
 somebody: a secret ballot for NOID holders
 
   somebody serve --paper FILE --folder DIR --node URL --node-data DIR [--site DIR] [--listen ADDRESS] [--send-home]
+                 [--cards FILE]
       Runs a ballot next to a Parano1d node on this computer. With --send-home it also returns every card after
-      the end, and the node's wallet must hold the published key.
+      the end, and the node's wallet must hold the published key. With --cards it takes over from a server that is
+      lost: FILE is a copy of its list of cards, such as deploy/watch.sh keeps.
 
   somebody site [--site DIR] [--listen ADDRESS]
       Serves the site without a ballot: the front page and the practice vote.
@@ -38,7 +40,8 @@ somebody: a secret ballot for NOID holders
 
   somebody home SITE --node URL
       Sends every finished card home from your own node, whose wallet must hold the published key. Anyone may do
-      this. The chain only lets each coin go to the address inside its card.
+      this. The chain only lets each coin go to the address inside its card. If the site is gone, give the folder
+      with a copy of what it said (deploy/watch.sh makes one) instead of its address.
 ";
 
 fn main() -> ExitCode {
@@ -59,6 +62,13 @@ fn main() -> ExitCode {
             }
             let node = Arc::new(Official::new(&need("--node")?, &PathBuf::from(need("--node-data")?))?);
             let book = open(paper, node, need("--folder")?.into())?;
+            if let Some(copy) = option("--cards") {
+                let cards: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(copy)?)?;
+                for card in &cards {
+                    let read = |key: &str| address::read(card[key].as_str().unwrap_or(""));
+                    book.adopt(&read("home")?, &read("seat")?)?;
+                }
+            }
             serve(book, None, &option, args.iter().any(|a| a == "--send-home"))
         })(),
         Some("site") => listen(&option, |site| web::site(&site)),
@@ -297,14 +307,20 @@ fn count_again(link: &str, explorer: &str) -> Result<()> {
     Ok(())
 }
 
-fn home(link: &str, node: &str) -> Result<()> {
-    let site = site_of(link);
-    let status: serde_json::Value = get_json(&format!("{site}/api/ballot"))?;
+fn home(from: &str, node: &str) -> Result<()> {
+    let read = |what: &str| -> Result<serde_json::Value> {
+        if from.starts_with("http") {
+            return get_json(&format!("{}/api/{what}", site_of(from)));
+        }
+        let file = PathBuf::from(from).join(format!("{what}.json"));
+        let bytes = std::fs::read(&file).map_err(|e| Problem(format!("{}: {e}", file.display())))?;
+        serde_json::from_slice(&bytes).map_err(|e| Problem(format!("{}: {e}", file.display())))
+    };
+    let status = read("ballot")?;
     let paper = Paper::read(status["paper"].as_str().unwrap_or(""))?;
     let node = Official::without_database(node);
     let node: &dyn Node = &node;
-    let cards: Vec<serde_json::Value> = get_json(&format!("{site}/api/cards"))?;
-    for card in cards {
+    for card in read("cards")?.as_array().unwrap_or(&vec![]) {
         let read = |key: &str| address::read(card[key].as_str().unwrap_or(""));
         let (at, seat, home) = (read("address")?, read("seat")?, read("home")?);
         let Some(coin) = node.held(&at)? else { continue };
