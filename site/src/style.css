@@ -1330,6 +1330,56 @@ h2[tabindex]:focus {
   margin-top: 14px;
 }
 
+.row:has(.text-button) {
+  column-gap: 24px;
+}
+
+/* What to do until when. The step that is on now is lit. */
+.times {
+  max-width: 380px;
+  margin: 28px 0 0;
+  padding: 0;
+  border-bottom: 1px solid #ffffff1c;
+  color: var(--quiet);
+  list-style: none;
+}
+
+.times li {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 11px 0;
+  border-top: 1px solid #ffffff1c;
+  font-variant-numeric: tabular-nums;
+}
+
+.times strong {
+  font-weight: 650;
+}
+
+.times [aria-current] {
+  color: var(--pillar);
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 900px) {
+  .times {
+    max-width: none;
+  }
+
+  /* the address matters more than the picture */
+  .posted:has(.address) .big-door {
+    display: none;
+  }
+}
+
 .slip label {
   display: block;
   padding: 26px 0 0;

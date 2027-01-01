@@ -1,12 +1,13 @@
 // A real ballot, from taking a card to seeing the coins come home.
 //
 // The seat is made here, kept in this browser, and never sent. The server learns a card's return address and
-// the public half of its seat, and later receives ballots that name no card.
+// the public half of its seat, and later receives ballots that name no card. After a card is made, nothing we
+// ask the server says which card is ours.
 import { $, make, wait } from "./dom";
 import { crowd } from "./doors";
 import { mark } from "./mark";
 import { bigDoor, fold, paper as sheet } from "./paper";
-import { answerOf, hex, pool, tagOf, unhex } from "./pool";
+import { hex, pool, tagOf, unhex } from "./pool";
 import * as server from "./server";
 
 interface Mine {
@@ -14,21 +15,23 @@ interface Mine {
   home: string;
   address: string;
   terms: string;
+  /** The highest number we have put on a ballot. */
   sequence: number;
-  /** Tags of our ballots. */
-  tags: string[];
+  /** What we have in the box: the tag of each ballot, and its answer. */
+  votes: Record<string, number>;
 }
 
-type Step = "take" | "pay" | "wait" | "vote" | "voted" | "closed";
+type Step = "take" | "shut" | "pay" | "small" | "wait" | "late" | "vote" | "voted" | "closed";
 
+const FINAL = 18;
 const [stage, beside] = [$("#stage"), $("#beside")];
 let status: server.Status;
 let paper: server.PaperText;
 let workers: ReturnType<typeof pool>;
 let me: Mine | undefined;
 let paid: server.PaidCard | undefined;
-/** The block our ballots are made from, once the public explorer agrees with it. */
-let block: { height: number; votes: number } | undefined;
+/** The one block that everyone votes from, once the public explorer agrees with it. */
+let block: { votes: number; crowd: number } | undefined;
 let doubt = "";
 let changing = false;
 let busy = false;
@@ -37,6 +40,7 @@ let shown = "";
 const KEY = () => `somebody ${status.hash}`;
 const save = () => localStorage.setItem(KEY(), JSON.stringify(me));
 const noid = (micronoid: number) => `${micronoid / 1e6} NOID`;
+const random = (powerOfTwo: number) => crypto.getRandomValues(new Uint32Array(1))[0] % powerOfTwo;
 
 /** When a block is due. Blocks are not clocks, so every time is "about". */
 const due = (height: number) => new Date((status.time + (height - status.tip) * status.seconds_per_block) * 1000);
@@ -44,25 +48,19 @@ function when(height: number) {
   const minutes = Math.round((due(height).getTime() - Date.now()) / 60000);
   if (minutes < 2) return "in a minute or two";
   if (minutes < 100) return `in about ${minutes} minutes`;
-  return `about ${due(height).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}`;
+  return `about ${due(height).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
 }
-
 /** The same moment, as the end of "you can do this...". */
 const until = (height: number) => when(height).replace(/^in (about|a)/, "for $1").replace(/^about/, "until about");
 
-function button(text: string, press: () => void, second = false) {
-  const b = make<HTMLButtonElement>(`<button class="button${second ? " second" : ""}" type="button"></button>`);
+function button(text: string, press: () => void, kind = "button") {
+  const b = make<HTMLButtonElement>(`<button class="${kind}" type="button"></button>`);
   b.textContent = text;
   b.addEventListener("click", press);
   return b;
 }
-
-function quiet(text: string, press: () => void) {
-  const b = make<HTMLButtonElement>(`<button class="text-button" type="button"></button>`);
-  b.textContent = text;
-  b.addEventListener("click", press);
-  return b;
-}
+const second = (text: string, press: () => void) => button(text, press, "button second");
+const quiet = (text: string, press: () => void) => button(text, press, "text-button");
 
 function row(...items: Element[]) {
   const r = make(`<div class="row"></div>`);
@@ -84,6 +82,20 @@ function say(title: string, text: string, ...more: Element[]) {
   beside.replaceChildren(heading, body, ...more);
 }
 
+/** What to do until when. */
+function times() {
+  const now = status.tip < paper.opens ? 0 : status.tip <= paper.closes ? 1 : 2;
+  const list = make(`<ol class="times"></ol>`);
+  [["Take a card", until(paper.opens)], ["Vote", until(paper.closes)], ["Coins home", when(paper.ends)]].forEach(([what, time], i) => {
+    const line = make(`<li><strong></strong><span></span></li>`);
+    $("strong", line).textContent = what;
+    $("span", line).textContent = i < now ? "over" : time;
+    if (i === now) line.setAttribute("aria-current", "step");
+    list.append(line);
+  });
+  return list;
+}
+
 function download(name: string, text: string, type = "application/json") {
   const link = make<HTMLAnchorElement>(`<a></a>`);
   link.href = URL.createObjectURL(new Blob([text], { type }));
@@ -92,14 +104,26 @@ function download(name: string, text: string, type = "application/json") {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+function remind(height: number, what: string) {
+  const stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d+/g, "");
+  const at = due(height);
+  const end = new Date(at.getTime() + 30 * 60000);
+  const event = [`UID:${status.hash.slice(0, 16)}-${height}@somebody`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(at)}`, `DTEND:${stamp(end)}`, `SUMMARY:${what}`, `URL:${location.href}`];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Somebody//EN", "BEGIN:VEVENT", ...event, "END:VEVENT", "END:VCALENDAR"];
+  download("somebody.ics", lines.join("\r\n"), "text/calendar");
+}
+
 // ---- where we are ----
 
 function step(): Step {
   if (status.tip > paper.closes) return "closed";
-  if (!me) return "take";
-  if (!paid) return "pay";
-  if (me.tags.length && !changing) return "voted";
-  return block ? "vote" : "wait";
+  if (!me) return status.tip + server.LAST_CARD < paper.opens ? "take" : "shut";
+  if (!paid) return status.tip < paper.opens ? "pay" : "shut";
+  if (paid.micronoid < paper.micronoid_per_ballot) return "small";
+  if (!block) return "wait";
+  if (!block.votes) return "late";
+  const all = Object.keys(me.votes).length >= paper.questions.length * block.votes;
+  return all && !changing ? "voted" : "vote";
 }
 
 /** Looks at the server, then shows whatever has changed. */
@@ -107,56 +131,54 @@ async function look() {
   status = await server.status();
   // the whole list, so that nobody can see which card we were looking for
   if (me) paid = (await server.cards()).find((c) => c.address === me!.address) ?? paid;
-  const newer = status.file && status.file[0] !== block?.height && paid && status.file[0] >= paid.paid;
-  if (newer && status.tip <= paper.closes && !busy) await prepare();
+  if (paid && !block && status.file && status.tip <= paper.closes) await prepare();
   render();
 }
 
-/** Downloads the cards, finds ours, and asks the public explorer whether the block is real. */
+/** Downloads the cards, finds ours, counts the crowd, and asks the public explorer whether the block is real. */
 async function prepare() {
-  const file = await server.file();
-  const reply = await workers.ask({ op: "find", file }, { only: 0 });
-  if (!reply.ok) return;
-  const view = new DataView(reply.bytes.buffer);
-  const height = Number(view.getBigUint64(0, true));
-  const [hash, root] = [hex(reply.bytes.slice(8, 40)), hex(reply.bytes.slice(40, 72))];
-  const votes = Math.min(10, Math.floor(Number(view.getBigUint64(72, true)) / paper.micronoid_per_ballot));
   doubt = "";
   try {
-    const [theirs, newest] = await Promise.all([server.explorer(status.rehearsal, height), server.explorer(status.rehearsal)]);
-    if (theirs.hash !== hash || theirs.state_root !== root) {
-      throw new Error("This block doesn’t match the public explorer’s. Please don’t vote, and tell us what you saw.");
+    const [file, cards] = await Promise.all([server.file(), server.cards()]);
+    const found = await workers.need({ op: "find", file, list: cards.map((c) => `${c.seat} ${c.home}`).join("\n") }, { only: 0 });
+    const view = new DataView(found.buffer, found.byteOffset);
+    const [height, amount, crowd] = [0, 72, 80].map((at) => Number(view.getBigUint64(at, true)));
+    const theirs = await server.explorer(status.rehearsal, height);
+    // The count only takes ballots from one block. Another one could be used to recognise a visitor.
+    if (height < paper.opens || height >= paper.opens + 10 || theirs.hash !== hex(found.slice(8, 40)) || theirs.state_root !== hex(found.slice(40, 72))) {
+      throw new Error("The server gave us a block that isn’t the right one. Please don’t vote, and tell us what you saw.");
     }
-    // an old or odd block could be used to recognise a visitor
-    if (height % 10 !== 0 || height < newest.height - 60) throw new Error("This isn’t the block everyone else should be using now. Please wait for the next one.");
+    block = { votes: Math.min(10, Math.floor(amount / paper.micronoid_per_ballot)), crowd };
   } catch (error) {
     doubt = (error as Error).message;
-    block = undefined;
-    return;
   }
-  block = { height, votes };
 }
 
 // ---- what each step looks like ----
 
 function render() {
   const now = step();
-  const key = [now, now === "pay" ? "" : status.cards, now === "wait" ? `${status.tip} ${doubt}` : "", now === "closed" ? paid?.home_again : ""].join();
+  const moves = { pay: "", wait: `${status.tip} ${doubt}`, closed: paid?.home_again };
+  const minute = Math.floor(Date.now() / 60000);
+  const key = [now, minute, now in moves ? moves[now as keyof typeof moves] : status.cards].join();
   if (key === shown || busy) return;
   const same = shown.split(",")[0] === now;
   shown = key;
-  const screens: Record<Step, (same: boolean) => void> = { take, pay, wait: waiting, vote, voted, closed };
+  const screens: Record<Step, (same: boolean) => void> = { take, shut, pay, small, wait: waiting, late, vote, voted, closed };
   screens[now](same);
+  // read out a new step, and not every passing minute
+  if (!same) $("#said").textContent = $("h2", beside).textContent;
 }
 
-const crowdText = () =>
-  ["No cards are in yet. Yours would be the first.", "One card is in so far."][status.cards] ?? `${status.cards} cards are in so far.`;
+const again = () => ((shown = ""), render());
 
 function take(same: boolean) {
+  const crowd = ["No cards are in yet. Yours would be the first.", "One card is in so far."][status.cards] ?? `${status.cards} cards are in so far.`;
   say(
     paper.questions.length === 1 ? paper.questions[0].ask : paper.title,
-    `Lock ${noid(paper.micronoid_per_ballot)} in a card, vote in secret, and get it back. ${status.tip < paper.opens ? `Voting opens ${when(paper.opens)}` : "Voting is open"} and closes ${when(paper.closes)}.`,
-    note(crowdText()),
+    `Lock ${noid(paper.micronoid_per_ballot)} in a card, vote in secret, and get it back.`,
+    times(),
+    note(crowd),
     row(quiet("I already have a card", loadCard)),
   );
   if (same) return;
@@ -174,7 +196,12 @@ function take(same: boolean) {
     const press = $<HTMLButtonElement>("button", form);
     press.disabled = true;
     try {
-      await makeCard($<HTMLInputElement>("input", form).value.trim());
+      const home = $<HTMLInputElement>("input", form).value.trim();
+      const [card, seat] = await work(home, crypto.getRandomValues(new Uint8Array(32)), true);
+      const theirs = await server.register(home, seat);
+      if (theirs.address !== card.address) throw new Error("The server worked out a different card than your browser did. Please don’t pay it, and tell us.");
+      me = { ...card, terms: theirs.terms };
+      save();
       await look();
     } catch (error) {
       $(".wrong", form).textContent = (error as Error).message;
@@ -184,40 +211,55 @@ function take(same: boolean) {
   stage.replaceChildren(form);
 }
 
-async function makeCard(home: string, seat = crypto.getRandomValues(new Uint8Array(32))) {
-  const made = new TextDecoder().decode(await workers.need({ op: "take", seat, home }, { only: 0 })).split(" ");
-  const theirs = await server.register(home, made[1]);
-  if (theirs.address !== made[0]) throw new Error("The server worked out a different card than your browser did. Please don’t pay it, and tell us.");
-  me = { seat: hex(seat), home, address: made[0], terms: theirs.terms, sequence: 0, tags: [] };
-  save();
+/** Works out a card, here and nowhere else. Returns it with the public half of its seat. */
+async function work(home: string, seat: Uint8Array, fresh = false): Promise<[Mine, string]> {
+  const [address, open] = new TextDecoder().decode(await workers.need({ op: "take", seat, home }, { only: 0, urgent: fresh })).split(" ");
+  return [{ seat: hex(seat), home, address, terms: "", sequence: 0, votes: {} }, open];
 }
 
 const saveCard = () => download("my-voter-card.json", JSON.stringify({ somebody: "voter card, keep private", paper: status.hash, ...me }, null, 1));
 const saveSlip = () =>
   download("return-slip.json", JSON.stringify({ format: "parano1d-contract", version: 1, name: "Somebody voter card", opening_hex: me!.terms, proof: null }, null, 1));
 
+/** Opens a saved card. The server isn't told, so a card can move to another connection unnoticed. */
 function loadCard() {
   const input = make<HTMLInputElement>(`<input type="file" accept="application/json" />`);
   input.addEventListener("change", async () => {
     try {
-      const card = JSON.parse(await input.files![0].text());
-      if (card.paper !== status.hash) throw new Error("That card belongs to another ballot.");
-      if (!/^[0-9a-f]{64}$/.test(card.seat)) throw new Error("That file isn’t a voter card.");
-      await makeCard(card.home, unhex(card.seat));
-      me = { ...me!, sequence: Number(card.sequence) || 0, tags: (card.tags ?? []).map(String) };
+      const saved = JSON.parse(await input.files![0].text());
+      if (saved.paper !== status.hash) throw new Error("That card belongs to another ballot.");
+      if (!/^[0-9a-f]{64}$/.test(saved.seat)) throw new Error("That file isn’t a voter card.");
+      const [card] = await work(saved.home, unhex(saved.seat));
+      me = { ...card, terms: String(saved.terms), sequence: Number(saved.sequence) || 0, votes: saved.votes ?? {} };
       save();
       await look();
     } catch (error) {
-      say("That didn’t work.", (error as Error).message, row(button("Back", () => ((shown = ""), render()))));
+      say("That didn’t work.", (error as Error).message, row(button("Back", again)));
     }
   });
   input.click();
 }
 
-function addressSlip() {
-  const slip = make(`<div class="receipt address out"><strong>Your card</strong><code></code></div>`);
-  $("code", slip).textContent = me!.address;
-  return slip;
+/** Puts this card aside, without losing it, and starts on another. */
+function another() {
+  localStorage.setItem(`${KEY()} ${me!.address}`, JSON.stringify(me));
+  localStorage.removeItem(KEY());
+  me = paid = block = undefined;
+  again();
+}
+
+function shut() {
+  if (me) say("The doors have closed.", "Please don’t send anything to your card now. It would be too late to vote with. If you just did, it still comes home.", times());
+  else {
+    say(
+      "The doors have closed.",
+      `${status.cards === 1 ? "One card is" : `${status.cards} cards are`} in. Come back when the vote is over, and count it yourself.`,
+      times(),
+      row(button("Remind me", () => remind(paper.closes + 1, "The ballot box is open"))),
+      row(quiet("I already have a card", loadCard), quiet("Try a practice vote", () => (location.href = "/#practice"))),
+    );
+  }
+  stage.replaceChildren(bigDoor(true));
 }
 
 function pay(same: boolean) {
@@ -227,31 +269,46 @@ function pay(same: boolean) {
     copy.textContent = "Copied";
     setTimeout(() => (copy.textContent = "Copy the address"), 1600);
   });
-  const more = status.rehearsal
-    ? [row(button("Pay with pretend coins", () => server.pretendToPay(me!.address, paper.micronoid_per_ballot), true))]
-    : [];
+  const pretend = second("Pay with pretend coins", () => server.pretendToPay(me!.address, paper.micronoid_per_ballot));
   say(
     `Send ${noid(paper.micronoid_per_ballot)} to your card.`,
-    "From any wallet, as a normal payment. This page will notice when it arrives, usually within a minute or two.",
-    row(copy, button("Save my card", saveCard, true)),
-    ...more,
+    `From any wallet, as a normal payment. This page notices when it arrives, usually within a minute or two. The doors close ${when(paper.opens)}.`,
+    row(copy, second("Save my card", saveCard)),
+    ...(status.rehearsal ? [row(pretend)] : []),
     note("Save your card first. It holds the secret that lets you vote, and it can’t move your coins. This browser keeps a copy too."),
     row(quiet("Check it in the official wallet", saveSlip)),
     note("That downloads a return slip. In the Parano1d wallet, choose Contracts, then Open file, and see for yourself where the coins can go."),
   );
+  const slip = make(`<div class="receipt address out"><strong>Your card</strong><code></code></div>`);
+  $("code", slip).textContent = me!.address;
   const posted = make(`<div class="posted"></div>`);
-  posted.append(bigDoor(true), addressSlip());
+  posted.append(bigDoor(true), slip);
   stage.replaceChildren(posted);
 }
 
+function small() {
+  const open = status.tip + server.LAST_CARD < paper.opens;
+  say(
+    "This card holds too little.",
+    `A vote takes ${noid(paper.micronoid_per_ballot)} in one payment, and your card got ${noid(paid!.micronoid)}. It comes home ${when(paper.ends)}.${open ? " To vote, take another card." : ""}`,
+    ...(open ? [row(button("Take another card", another))] : []),
+  );
+  stage.replaceChildren(bigDoor(true));
+}
+
+function late() {
+  say("Your card came too late.", `It was paid after the doors closed, so it can’t vote this time. Your ${noid(paid!.micronoid)} still comes home ${when(paper.ends)}.`);
+  stage.replaceChildren(bigDoor(true));
+}
+
 function waiting() {
-  const soon = Math.max(paper.opens, paid!.paid) + 9;
-  const ready = Math.ceil(soon / 10) * 10 + 18;
-  const open = status.tip >= paper.opens;
+  const ready = paper.opens + FINAL;
+  const open = status.tip < paper.opens;
   say(
     "You’re in.",
-    doubt || `${open ? "Your card can vote" : "You can vote"} ${when(ready)}, once the block with your card is final. You can close this page and come back.`,
-    row(button("Remind me", () => remind(ready)), button("Save my card", saveCard, true)),
+    doubt || (open ? "Once the doors have closed, it’s time to vote. You can close this page and come back then." : `The doors have closed. You can vote ${when(ready)}, once their block is final.`),
+    times(),
+    row(button("Remind me", () => remind(ready + 2, "You can vote now")), second("Save my card", saveCard)),
   );
   const everyone = make(`<div class="everyone"><p></p></div>`);
   const doors = crowd(Math.min(status.cards, 60));
@@ -261,64 +318,46 @@ function waiting() {
   stage.replaceChildren(everyone);
 }
 
-function remind(height: number) {
-  const stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d+/g, "");
-  const at = due(height);
-  const end = new Date(at.getTime() + 30 * 60000);
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Somebody//EN", "BEGIN:VEVENT", `UID:${status.hash.slice(0, 16)}@somebody`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(at)}`, `DTEND:${stamp(end)}`, "SUMMARY:Your voter card is ready", `URL:${location.href}`, "END:VEVENT", "END:VCALENDAR"];
-  download("vote.ics", lines.join("\r\n"), "text/calendar");
-}
-
 function vote(same: boolean) {
-  const votes = block!.votes;
-  if (!votes) {
-    say("This card holds too little.", `A vote takes ${noid(paper.micronoid_per_ballot)}, and your card holds ${noid(paid!.micronoid)}. It will come home after the vote. To vote, take another card.`, row(button("Take another card", forget)));
-    stage.replaceChildren(bigDoor(true));
-    return;
-  }
+  const { votes, crowd } = block!;
   say(
     changing ? "Changed your mind?" : "Say what you really think.",
-    `You’re one of ${status.cards} cards, and nobody can tell which vote is yours. Not even us.${status.cards < 10 ? " That’s a small crowd: if everyone agrees, everyone knows." : ""}`,
+    `You’re one of ${crowd} cards. Your vote proves it came from one of them, and doesn’t say which.${crowd < 10 ? " That’s a small crowd: if everyone agrees, everyone knows." : ""}`,
     ...(votes > 1 ? [note(`Your card holds ${noid(paid!.micronoid)}, so your answer counts ${votes} times.`)] : []),
+    note("You don’t have to trust us either. If you took your card on this connection, save it and vote on another, like your phone’s. Then not even we could match the two."),
+    row(quiet("Save my card", saveCard)),
   );
   if (same) return;
   stage.replaceChildren(sheet([paper.title, votes > 1 ? `${votes} votes` : "One card, one vote"], paper.questions, `You can change your vote ${until(paper.closes)}.`, post));
 }
 
-function forget() {
-  if (me) localStorage.setItem(`${KEY()} ${me.address}`, JSON.stringify(me));
-  localStorage.removeItem(KEY());
-  me = paid = block = undefined;
-  shown = "";
-  render();
-}
-
 async function post(form: HTMLFormElement, answers: number[]) {
   busy = true;
-  const sequence = me!.sequence + 1;
-  const making = (async () => {
-    const made: Uint8Array[] = [];
-    for (let question = 0; question < answers.length; question++) {
+  const all = async () => {
+    // Numbers start anywhere and rise by any amount, so a published ballot doesn't show whether it was changed.
+    me!.sequence = (me!.sequence || random(2 ** 31)) + 1 + random(2 ** 20);
+    save();
+    const made: { ballot: Uint8Array; answer: number }[] = [];
+    for (const [question, answer] of answers.entries()) {
       for (let nth = 0; nth < block!.votes; nth++) {
-        made.push(await workers.need({ op: "vote", nth, question, answer: answers[question], sequence }, { only: 0 }));
+        made.push({ ballot: await workers.need({ op: "vote", nth, question, answer, sequence: me!.sequence }, { only: 0 }), answer });
       }
     }
     return made;
-  })();
+  };
+  let making = all();
   making.catch(() => {});
   say("Folding it up.", "Your browser is proving that one of these cards is yours, without saying which.");
   const big = bigDoor();
   try {
     await fold(form, stage, big);
-    const made = await making;
-    // remembered before sending, so that a lost connection can never leave us with an older number
-    me = { ...me!, sequence, tags: made.map((b) => hex(tagOf(b))) };
-    save();
-    for (const ballot of made) await server.cast(ballot);
+    for (let tries = 0; !(await send(await making)); tries++) {
+      if (tries === 3) throw new Error("The box says it has a newer vote from your card. If that wasn’t you, please tell us.");
+      making = all();
+    }
   } catch (error) {
     busy = false;
-    shown = "";
-    say("Your vote didn’t go in.", (error as Error).message, row(button("Try again", () => ((changing = true), render()))));
+    say("Your vote didn’t go in.", (error as Error).message, row(button("Try again", () => ((changing = true), again()))));
     stage.replaceChildren();
     return;
   }
@@ -332,18 +371,33 @@ async function post(form: HTMLFormElement, answers: number[]) {
   if (innerWidth <= 900) $("#booth").scrollIntoView();
 }
 
+/** Puts ballots in the box. False if it holds a newer one, which our card must have sent from another device. */
+async function send(made: { ballot: Uint8Array; answer: number }[]) {
+  for (const { ballot, answer } of made) {
+    const newer = await server.cast(ballot);
+    if (newer !== undefined) {
+      me!.sequence = Math.max(me!.sequence, newer);
+      return false;
+    }
+    me!.votes[hex(tagOf(ballot))] = answer;
+    save();
+  }
+  return true;
+}
+
 function voted(same: boolean) {
-  const again = button("Change my vote", () => ((changing = true), render()), true);
+  const marks = Object.keys(me!.votes);
   say(
     "Somebody voted.",
-    `It was one of ${status.cards} cards. The box opens ${when(paper.closes + 1)}, and your coins come home ${when(paper.ends)}.`,
-    crowd(Math.min(status.cards, 60)),
-    row(button("Remind me", () => remind(paper.closes + 1)), again),
+    `It was one of ${block!.crowd} cards.`,
+    crowd(Math.min(block!.crowd, 60)),
+    times(),
+    row(button("Remind me", () => remind(paper.closes + 1, "The ballot box is open")), second("Change my vote", () => ((changing = true), again()))),
   );
   if (same) return;
   const receipt = make(`<div class="receipt"><strong></strong><span>Only you know it’s yours. Look for it when the box opens.</span></div>`);
-  $("strong", receipt).textContent = me!.tags.length > 1 ? `The first of your ${me!.tags.length} marks.` : "This is your mark.";
-  receipt.prepend(mark(unhex(me!.tags[0]), true));
+  $("strong", receipt).textContent = marks.length > 1 ? `The first of your ${marks.length} marks.` : "This is your mark.";
+  receipt.prepend(mark(unhex(marks[0]), true));
   const posted = make(`<div class="posted"></div>`);
   posted.append(bigDoor(true), receipt);
   stage.replaceChildren(posted);
@@ -368,7 +422,7 @@ function closed(same: boolean) {
 
 async function openBox() {
   const found = await server.results();
-  const mine = new Set(me?.tags);
+  const mine = new Set(Object.keys(me?.votes ?? {}));
   const total = found.ballots.length;
   $("#count").hidden = false;
   $("#count-title").textContent = total === 1 ? "One vote." : `${total} votes.`;
@@ -403,47 +457,50 @@ async function openBox() {
   };
 }
 
-/** Downloads every ballot and checks it here, against blocks looked up at the public explorer. */
+/** Downloads every ballot and checks it here, against the one block they must all come from. */
 async function countAgain(found: server.Results, line: (q: number, a: number) => HTMLElement, mine: Set<string>) {
   const said = $("#count-status");
-  said.textContent = "Looking up the blocks";
-  const roots = await Promise.all(
-    found.blocks
-      .filter(([height]) => height % 10 === 0 && height >= paper.opens && height <= paper.closes)
-      .map(async ([height]) => unhex((await server.explorer(status.rehearsal, height)).state_root)),
-  );
+  said.textContent = "Looking up the block";
+  if (found.block < paper.opens || found.block >= paper.opens + 10) throw new Error("These votes come from the wrong block. This count is wrong: please tell everyone.");
+  const root = unhex((await server.explorer(status.rehearsal, found.block)).state_root);
   document.querySelectorAll("#tallies .slips").forEach((s) => s.replaceChildren());
   document.querySelectorAll<HTMLOutputElement>("#tallies output").forEach((o) => (o.value = "0"));
-  const seen = new Set<string>();
-  const bad: string[] = [];
+  const seen = new Map<string, { answer: number; sequence: number }>();
+  let bad = 0;
   const queue = [...found.ballots];
   const began = performance.now();
   const work = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const ballot = await server.ballot(next.tag);
-      const verdict = await workers.ask({ op: "count", roots, ballot });
-      const tag = hex(tagOf(ballot));
-      if (!verdict.ok || tag !== next.tag || seen.has(tag)) {
-        bad.push(next.tag);
+      const verdict = await workers.ask({ op: "count", root, ballot });
+      const tag = verdict.ok ? hex(verdict.bytes.slice(0, 32)) : "";
+      if (!verdict.ok || seen.has(tag)) {
+        bad++;
         continue;
       }
-      seen.add(tag);
-      const at = line(ballot[80] | (ballot[81] << 8), answerOf(ballot));
-      $(".slips", at).append(mark(tagOf(ballot), mine.has(tag)));
+      const rest = new DataView(verdict.bytes.buffer, verdict.bytes.byteOffset + 32);
+      const [question, answer, sequence] = [rest.getUint16(0, true), rest.getUint16(2, true), rest.getUint32(4, true)];
+      seen.set(tag, { answer, sequence });
+      const at = line(question, answer);
+      $(".slips", at).append(mark(unhex(tag), mine.has(tag)));
       const sum = $<HTMLOutputElement>("output", at);
       sum.value = String(Number(sum.value) + 1);
       said.textContent = `${seen.size} of ${found.ballots.length} votes checked`;
     }
   };
   await Promise.all(Array.from({ length: 4 }, work));
-  const missing = [...mine].filter((tag) => !seen.has(tag)).length;
+  // Only someone with our card can make a ballot with our tag, so a higher number is our own later vote.
+  const ours = Object.entries(me?.votes ?? {}).map(([tag, answer]) => {
+    const inBox = seen.get(tag);
+    return !inBox || (inBox.sequence <= me!.sequence && inBox.answer !== answer) ? "wrong" : inBox.sequence > me!.sequence ? "newer" : "right";
+  });
   const seconds = ((performance.now() - began) / 1000).toFixed(1);
-  $("#count-title").textContent = `${seen.size} votes. You counted them.`;
-  said.textContent = bad.length
-    ? `${bad.length} of the published votes did not pass. This count is wrong: please tell everyone.`
-    : missing
-      ? "Your own vote is missing. Please tell everyone: your saved card proves it was made."
-      : `Every proof checked in your browser in ${seconds} seconds${mine.size ? ", and yours is in there" : ""}.`;
+  $("#count-title").textContent = `${seen.size === 1 ? "One vote" : `${seen.size} votes`}. You counted ${seen.size === 1 ? "it" : "them"}.`;
+  said.textContent = bad
+    ? `${bad} of the published votes did not pass. This count is wrong: please tell everyone.`
+    : ours.includes("wrong")
+      ? "Your own vote isn’t in there as you last sent it. Please tell everyone."
+      : `Every proof checked in your browser in ${seconds} seconds${ours.includes("newer") ? ". Yours is in there, as you last sent it from another device" : ours.length ? ", and yours is in there" : ""}.`;
 }
 
 // ---- start ----
@@ -451,8 +508,9 @@ async function countAgain(found: server.Results, line: (q: number, a: number) =>
 async function begin() {
   status = await server.status();
   paper = JSON.parse(status.paper);
-  workers = pool([{ op: "open", paper: status.paper, ends: paper.ends, unit: paper.micronoid_per_ballot }]);
-  const name = hex(await workers.need({ op: "open", paper: status.paper, ends: paper.ends, unit: paper.micronoid_per_ballot }, { only: 0 }));
+  const open = { op: "open", paper: status.paper, ends: paper.ends, unit: paper.micronoid_per_ballot } as const;
+  workers = pool([open]);
+  const name = hex(await workers.need(open, { only: 0 }));
   const wanted = location.hash.slice(1);
   if (name !== status.hash || (wanted && !name.startsWith(wanted))) {
     say("This isn’t the ballot your link names.", "The questions or dates have been changed, or the link is for an older ballot. Please don’t vote here.");
@@ -463,12 +521,13 @@ async function begin() {
   document.title = `${paper.title}: Somebody`;
   const kept = localStorage.getItem(KEY());
   if (kept) {
-    me = JSON.parse(kept) as Mine;
-    await workers.need({ op: "take", seat: unhex(me.seat), home: me.home }, { only: 0 });
+    const saved = JSON.parse(kept) as Mine;
+    await work(saved.home, unhex(saved.seat));
+    me = saved;
   }
   await look();
-  const again = () => setTimeout(async () => (await look().catch(() => {}), again()), Math.min(6000, Math.max(700, status.seconds_per_block * 300)));
-  again();
+  const next = () => setTimeout(async () => (await look().catch(() => {}), next()), Math.min(6000, Math.max(700, status.seconds_per_block * 300)));
+  next();
 }
 
 begin().catch((error) => say("There’s no ballot open right now.", error.message, row(button("Try a practice vote", () => (location.href = "/#practice")))));

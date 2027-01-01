@@ -5,7 +5,8 @@ export const $ = <T extends Element = HTMLElement>(selector: string, within: Par
 export function make<T extends Element = HTMLElement>(markup: string): T {
   const template = document.createElement("template");
   template.innerHTML = markup.trim();
-  return template.content.firstElementChild as T;
+  // a template lives in a document of its own, where links and file pickers do nothing when clicked
+  return document.adoptNode(template.content.firstElementChild as T);
 }
 
 export const calm = matchMedia("(prefers-reduced-motion: reduce)");

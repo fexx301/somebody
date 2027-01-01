@@ -3,7 +3,7 @@ import { cheats } from "./cheats";
 import { openBox, othersVote } from "./count";
 import { $ } from "./dom";
 import { hall } from "./doors";
-import { type PaperText, status } from "./server";
+import { LAST_CARD, type PaperText, status } from "./server";
 
 hall($("#doors"), $("#title"));
 booth($("#stage"), $("#beside"), openBox);
@@ -23,7 +23,7 @@ status().then(
     const over = now.tip > paper.closes;
     const way = $<HTMLAnchorElement>("#way-in");
     way.href = `/ballot/#${now.hash.slice(0, 16)}`;
-    way.textContent = over ? "See the count" : "Take a card";
+    way.textContent = over ? "See the count" : now.tip + LAST_CARD < paper.opens ? "Take a card" : "Go to the ballot";
     $("#way-in-note").textContent = `${over ? "The last ballot asked" : "Now asking"}: ${paper.questions[0].ask}`;
   },
   () => {},

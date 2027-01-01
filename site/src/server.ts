@@ -1,4 +1,7 @@
-// What the ballot server answers. See server/src/web.rs.
+// What the ballot server answers. See server/src/web.rs and book.rs.
+
+/** The last new card is this many blocks before the doors close. */
+export const LAST_CARD = 4;
 
 export interface Status {
   rehearsal: boolean;
@@ -16,6 +19,7 @@ export interface PaperText {
   title: string;
   questions: { ask: string; answers: string[] }[];
   micronoid_per_ballot: number;
+  /** The doors close here, and the box opens once this block is final. */
   opens: number;
   closes: number;
   ends: number;
@@ -23,6 +27,9 @@ export interface PaperText {
 
 export interface PaidCard {
   address: string;
+  home: string;
+  /** The public half of the seat. */
+  seat: string;
   micronoid: number;
   paid: number;
   home_again: boolean;
@@ -31,7 +38,8 @@ export interface PaidCard {
 export interface Results {
   counts: number[][];
   ballots: { tag: string; question: number; answer: number; sequence: number }[];
-  blocks: [height: number, hash: string, root: string][];
+  /** The block that every ballot was made from. */
+  block: number;
 }
 
 async function ask(path: string, init?: RequestInit) {
@@ -40,7 +48,7 @@ async function ask(path: string, init?: RequestInit) {
   });
   if (reply.ok) return reply;
   const said = await reply.json().catch(() => null);
-  throw new Error(said?.problem ?? "The ballot box didn’t answer. Please try again in a moment.");
+  throw Object.assign(new Error(said?.problem ?? "The ballot box didn’t answer. Please try again in a moment."), { sequence: said?.sequence });
 }
 
 const json = async <T>(path: string): Promise<T> => (await ask(path)).json();
@@ -53,16 +61,22 @@ export const cards = () => json<PaidCard[]>("/api/cards");
 export const file = () => bytes("/api/file");
 export const results = () => json<Results>("/api/results");
 export const ballot = (tag: string) => bytes(`/api/ballots/${tag}`);
-export const cast = (ballot: Uint8Array) => ask("/api/ballots", { method: "POST", body: ballot as BodyInit });
+/** Puts a ballot in the box. If the box already has one that is as new, returns that one's sequence number. */
+export const cast = (ballot: Uint8Array): Promise<number | undefined> =>
+  ask("/api/ballots", { method: "POST", body: ballot as BodyInit }).then(
+    () => undefined,
+    (error) => {
+      if (error.sequence === undefined) throw error;
+      return error.sequence;
+    },
+  );
 export const register = async (home: string, seat: string): Promise<{ address: string; terms: string }> =>
   (await post("/api/cards", { home, seat })).json();
 export const pretendToPay = (address: string, micronoid: number) => post("/api/pretend", { address, micronoid });
 
 /** What a public block explorer says, so that nobody has to take our word for a block. */
-export async function explorer(rehearsal: boolean, height?: number): Promise<{ height: number; hash: string; state_root: string }> {
-  const base = rehearsal ? "/api/pretend" : "https://api.noidium.com";
-  const reply = await fetch(`${base}/v1/blocks${height === undefined ? "?limit=1" : `/${height}`}`);
-  if (!reply.ok) throw new Error("The public block explorer didn’t answer.");
-  const found = await reply.json();
-  return Array.isArray(found) ? found[0] : found;
+export async function explorer(rehearsal: boolean, height: number): Promise<{ hash: string; state_root: string }> {
+  const reply = await fetch(`${rehearsal ? "/api/pretend" : "https://api.noidium.com"}/v1/blocks/${height}`).catch(() => undefined);
+  if (!reply?.ok) throw new Error("We can’t reach the public block explorer, so we can’t check the block. We’ll keep trying.");
+  return reply.json();
 }
