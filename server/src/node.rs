@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use somebody_proof::{
     card_address, doorman_address,
     state::{Cards, Entry},
-    Coin, Paper, MAX_FEE_MICRONOID,
+    Paper, MAX_FEE_MICRONOID,
 };
 use std::{collections::BTreeMap, path::Path};
 
@@ -60,7 +60,10 @@ impl Node for Official {
             }
             for coin in coins.chunks_exact(50) {
                 let place = (segment as u32) << 16 | u16::from_le_bytes([coin[0], coin[1]]) as u32;
-                let entry = Entry { coin: u128::from_le_bytes(coin[2..18].try_into().expect("16 bytes")), owner: coin[18..50].try_into().expect("32 bytes") };
+                let entry = Entry {
+                    coin: u128::from_le_bytes(coin[2..18].try_into().expect("16 bytes")),
+                    owner: coin[18..50].try_into().expect("32 bytes"),
+                };
                 entries.insert(place, entry);
             }
         }
@@ -105,7 +108,12 @@ impl dyn Node + '_ {
         if b.is_null() {
             return Ok(None);
         }
-        Ok(Some(Block { height: number(&b["height"])?, hash: hash(&b["hash"])?, root: hash(&b["state_root"])?, time: number(&b["timestamp"])? }))
+        Ok(Some(Block {
+            height: number(&b["height"])?,
+            hash: hash(&b["hash"])?,
+            root: hash(&b["state_root"])?,
+            time: number(&b["timestamp"])?,
+        }))
     }
 
     /// The largest coin at an address. A card counts one coin only.
@@ -113,7 +121,11 @@ impl dyn Node + '_ {
         let coins = self.call("getSlotsByOwner", json!([address::show(owner)]))?;
         let mut best: Option<Held> = None;
         for c in coins.as_array().into_iter().flatten().filter(|c| c["empty"] != true) {
-            let coin = Held { place: number(&c["slot_index"])? as u32, amount: number(&c["value"])?, creation: number(&c["creation_id"])? };
+            let coin = Held {
+                place: number(&c["slot_index"])? as u32,
+                amount: number(&c["value"])?,
+                creation: number(&c["creation_id"])?,
+            };
             if best.is_none_or(|b| coin.amount > b.amount) {
                 best = Some(coin);
             }
@@ -154,18 +166,14 @@ impl dyn Node + '_ {
         if contract["address"] != address::show(&card_address(paper, seat, home)) {
             return problem("The node worked out a different address for this card.");
         }
-        let sent = self.call("walletCallObject", json!([{
-            "opening_hex": contract["opening_hex"], "slot_index": coin.place, "creation_id": coin.creation,
-            "terminal": true, "payout": null, "fee_micronoid": 0, "expected_recovery": true,
-        }]))?;
+        let sent = self.call(
+            "walletCallObject",
+            json!([{
+                "opening_hex": contract["opening_hex"], "slot_index": coin.place, "creation_id": coin.creation,
+                "terminal": true, "payout": null, "fee_micronoid": 0, "expected_recovery": true,
+            }]),
+        )?;
         Ok(sent["transaction"]["txid"].as_str().unwrap_or("").into())
-    }
-}
-
-/// Lets a coin from a file be compared with one from the index.
-impl From<&Coin> for Held {
-    fn from(c: &Coin) -> Self {
-        Held { place: c.place, amount: c.amount, creation: c.creation }
     }
 }
 
@@ -178,7 +186,8 @@ mod tests {
     #[test]
     #[ignore = "needs a real Parano1d node"]
     fn real_node() {
-        let node = Official::new(&std::env::var("NODE").expect("NODE"), Path::new(&std::env::var("DATA").expect("DATA"))).unwrap();
+        let node =
+            Official::new(&std::env::var("NODE").expect("NODE"), Path::new(&std::env::var("DATA").expect("DATA"))).unwrap();
         let node: &dyn Node = &node;
         // several reads while the node is working, so that some land on new blocks
         for _ in 0..4 {
@@ -188,11 +197,17 @@ mod tests {
             let block = node.block(height).unwrap().unwrap();
             let places: Vec<u32> = entries.keys().copied().step_by(entries.len() / 300).collect();
             let file = Cards::of(height, block.hash, block.root, &entries, &places).expect("the State matches the block header");
-            println!("block {height}: {} coins read in {read:?}, {} of them proved in {:?}, file {} KB", entries.len(), file.len(), start.elapsed(), file.to_bytes().len() / 1000);
+            println!(
+                "block {height}: {} coins read in {read:?}, {} of them proved in {:?}, file {} KB",
+                entries.len(),
+                file.len(),
+                start.elapsed(),
+                file.to_bytes().len() / 1000
+            );
             for place in places.iter().step_by(40) {
                 let owner = entries[place].owner;
                 let coin = file.find(&owner).expect("in the file");
-                assert_eq!(Some(Held::from(&coin).amount), node.held(&owner).unwrap().map(|h| h.amount.min(coin.amount)));
+                assert!(node.held(&owner).unwrap().is_some_and(|h| h.amount >= coin.amount));
             }
             std::thread::sleep(std::time::Duration::from_secs(9));
         }

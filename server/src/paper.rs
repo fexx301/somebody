@@ -52,7 +52,10 @@ impl Paper {
         if !fits(&text.title, 120) || asks.is_empty() || asks.len() > 20 {
             return problem("A paper needs a title and 1 to 20 questions.");
         }
-        if asks.iter().any(|q| !fits(&q.ask, 200) || q.answers.len() < 2 || q.answers.len() > 12 || q.answers.iter().any(|a| !fits(a, 120))) {
+        if asks
+            .iter()
+            .any(|q| !fits(&q.ask, 200) || q.answers.len() < 2 || q.answers.len() > 12 || q.answers.iter().any(|a| !fits(a, 120)))
+        {
             return problem("Each question needs 2 to 12 answers, none of them empty or very long.");
         }
         if text.opens >= text.closes || text.closes + FINAL + EVERY > text.ends {

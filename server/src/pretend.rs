@@ -34,7 +34,8 @@ const RETURN_FEE: u64 = 5_800;
 impl Pretend {
     /// Starts at this block, with some other people's coins already about.
     pub fn new(height: u64) -> Self {
-        let mut world = World { coins: BTreeMap::new(), blocks: vec![], first: height, started: now(), made: 1_000_000, pending: vec![] };
+        let mut world =
+            World { coins: BTreeMap::new(), blocks: vec![], first: height, started: now(), made: 1_000_000, pending: vec![] };
         for i in 0..60u64 {
             world.add(*blake3::hash(&i.to_le_bytes()).as_bytes(), 1_000_000 * (i + 1));
         }
@@ -90,7 +91,9 @@ impl World {
         self.coins.insert(place, Entry { coin: amount as u128 | (self.made as u128) << 64, owner });
     }
 
+    /// Every block pays a miner, so no two blocks have the same State.
     fn seal(&mut self) {
+        self.add([0xcc; 32], 14_400_000);
         let root = tree(&self.coins, &[]).0;
         let last = self.blocks.last().map_or([0; 32], |b| b.0);
         let hash = *blake3::hash(&[&last[..], &root, &self.tip().to_le_bytes()].concat()).as_bytes();
@@ -105,12 +108,12 @@ impl World {
 impl Node for Pretend {
     fn call(&self, method: &str, params: Value) -> Result<Value> {
         let mut world = self.0.lock().unwrap();
-        let slot = |place: u32, e: &Entry| {
-            json!({ "slot_index": place, "value": e.coin as u64, "creation_id": (e.coin >> 64) as u64, "owner": address::show(&e.owner), "empty": false })
-        };
+        let slot = |place: u32, e: &Entry| json!({ "slot_index": place, "value": e.coin as u64, "creation_id": (e.coin >> 64) as u64, "owner": address::show(&e.owner), "empty": false });
         let block = |w: &World, height: u64| {
             let (hash, root) = w.blocks.get(height.checked_sub(w.first)? as usize)?;
-            Some(json!({ "height": height, "hash": hex::encode(hash), "state_root": hex::encode(root), "timestamp": w.started + (height - w.first) * 30 }))
+            Some(
+                json!({ "height": height, "hash": hex::encode(hash), "state_root": hex::encode(root), "timestamp": w.started + (height - w.first) * 30 }),
+            )
         };
         Ok(match method {
             "blockCount" => world.tip().into(),
@@ -136,10 +139,14 @@ impl Node for Pretend {
                 if world.tip() + 1 < terms["deadline_height"].as_u64().unwrap_or(u64::MAX) {
                     return problem("contract: Policy");
                 }
-                if !world.coins.contains_key(&place) || world.pending.iter().any(|c| matches!(c, Change::Home { place: p, .. } if *p == place)) {
+                if !world.coins.contains_key(&place)
+                    || world.pending.iter().any(|c| matches!(c, Change::Home { place: p, .. } if *p == place))
+                {
                     return problem("contract incarnation already has a pending call");
                 }
-                world.pending.push(Change::Home { place, to: address::read(terms["recovery_recipient"].as_str().unwrap_or(""))? });
+                world
+                    .pending
+                    .push(Change::Home { place, to: address::read(terms["recovery_recipient"].as_str().unwrap_or(""))? });
                 json!({ "transaction": { "txid": hex::encode(blake3::hash(&place.to_le_bytes()).as_bytes()) } })
             }
             _ => return problem(format!("the pretend node does not know {method}")),
