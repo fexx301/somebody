@@ -6,12 +6,12 @@ After=network.target
 
 [Service]
 DynamicUser=yes
-ExecStart=/usr/local/bin/somebody rehearse --wait --site /opt/somebody/site --listen 127.0.0.1:809%i
+ExecStart=/usr/local/bin/somebody rehearse --wait --voters 9 --site /opt/somebody/site --listen 127.0.0.1:809%i
 Restart=always
 RestartSec=1
 Nice=15
 CPUWeight=10
-CPUQuota=60%
+CPUQuota=100%
 MemoryMax=300M
 NoNewPrivileges=yes
 ProtectSystem=strict
