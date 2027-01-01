@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 somebody-proof = { path = "../proof" }
+somebody-paper = { path = "../paper" }
 axum = "0.8"
 bech32 = "0.11"
 blake3 = { version = "1", default-features = false, features = ["pure"] }

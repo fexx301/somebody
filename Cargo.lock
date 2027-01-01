@@ -1347,6 +1347,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "somebody-paper",
  "somebody-proof",
  "tokio",
  "tower-http",
@@ -1360,6 +1361,17 @@ dependencies = [
  "bech32",
  "blake3",
  "getrandom 0.2.17",
+ "somebody-paper",
+ "somebody-proof",
+]
+
+[[package]]
+name = "somebody-paper"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "serde",
+ "serde_json",
  "somebody-proof",
 ]
 

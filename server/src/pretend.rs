@@ -63,6 +63,13 @@ impl Pretend {
         }
     }
 
+    /// Drops the last blocks, as if the chain had chosen a shorter branch.
+    pub fn step_back(&self, blocks: usize) {
+        let mut world = self.0.lock().unwrap();
+        let keep = world.blocks.len() - blocks;
+        world.blocks.truncate(keep);
+    }
+
     /// Replaces the last blocks with others, as a reorganisation would.
     pub fn reorganise(&self, depth: usize) {
         let mut world = self.0.lock().unwrap();

@@ -2,9 +2,10 @@
 
 pub mod book;
 pub mod node;
-pub mod paper;
 pub mod pretend;
 pub mod web;
+
+pub use somebody_paper as paper;
 
 /// Something went wrong, in words for a person.
 #[derive(Debug, Clone, PartialEq, Eq)]

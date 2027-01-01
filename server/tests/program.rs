@@ -73,15 +73,23 @@ impl Program {
 }
 
 /// A site and explorer that say whatever they are told to.
-fn liar(status: Value, results: Value, ballots: HashMap<String, Vec<u8>>, block: Value) -> String {
-    use axum::{extract::Path, routing::get, Json, Router};
+fn liar(status: Value, results: Value, ballots: HashMap<String, Vec<u8>>, block: Value, other: Option<String>) -> String {
+    use axum::{extract::Path, response::IntoResponse, response::Redirect, routing::get, Json, Router};
     let (say, found) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let app = Router::new()
                 .route("/api/ballot", get(move || async { Json(status) }))
                 .route("/api/results", get(move || async { Json(results) }))
-                .route("/api/ballots/{tag}", get(move |Path(tag): Path<String>| async move { ballots[&tag].clone() }))
+                .route(
+                    "/api/ballots/{tag}",
+                    get(move |Path(tag): Path<String>| async move {
+                        match other {
+                            Some(url) => Redirect::temporary(&format!("{url}/api/ballots/{tag}")).into_response(),
+                            None => ballots[&tag].clone().into_response(),
+                        }
+                    }),
+                )
                 .route("/v1/blocks/{height}", get(move || async { Json(block) }));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             say.send(format!("http://{}", listener.local_addr().unwrap())).unwrap();
@@ -142,8 +150,18 @@ fn a_ballot_over_http() {
     let link = format!("{}/ballot/#{}", program.url, &hex::encode(paper.terms.hash)[..16]);
     let (fine, said) = recount(&link, &explorer);
     assert!(fine && said.contains("3 ballots checked here. This matches the site."), "{said}");
-    let (fine, said) = recount(&format!("{}/ballot/#0123456789abcdef", program.url), &explorer);
-    assert!(!fine && said.contains("NOT the ballot"), "{said}");
+    let hash = hex::encode(paper.terms.hash);
+    for (link, good) in [
+        (format!("/ballot/?from=x#{}", hash.to_uppercase()), true),
+        ("".into(), true),
+        ("/ballot/#0123456789abcdef".into(), false),
+        (format!("/ballot/#{}", &hash[..15]), false),
+        (format!("/ballot/#{}0", &hash), false),
+    ] {
+        let (fine, said) = recount(&format!("{}{link}", program.url), &explorer);
+        assert!(fine == good && (good || said.contains("NOT the ballot")), "{link}: {said}");
+    }
+    assert!(recount(&program.url, &explorer).1.contains("doesn't name a ballot"));
 
     // sites that lie, and one explorer that answers with another block
     let (status, results) = (program.get("/api/ballot"), program.get("/api/results"));
@@ -153,12 +171,13 @@ fn a_ballot_over_http() {
     let lie = |change: &dyn Fn(&mut Value, &mut Vec<Vec<u8>>, &mut Value)| {
         let (mut results, mut files, mut block) = (results.clone(), files.clone(), block.clone());
         change(&mut results, &mut files, &mut block);
-        let site = liar(status.clone(), results, tags.iter().cloned().zip(files).collect(), block);
+        let site = liar(status.clone(), results, tags.iter().cloned().zip(files).collect(), block, None);
         recount(&site, &site)
     };
     let (fine, said) = lie(&|_, _, _| ());
     assert!(fine, "told honestly, the same answers pass: {said}");
-    let lies: [(&str, &dyn Fn(&mut Value, &mut Vec<Vec<u8>>, &mut Value)); 6] = [
+    let lies: [(&str, &dyn Fn(&mut Value, &mut Vec<Vec<u8>>, &mut Value)); 7] = [
+        ("votes in the order they came", &|r, _, _| r["ballots"].as_array_mut().unwrap().reverse()),
         ("a vote listed twice", &|r, _, _| {
             let twice = r["ballots"][0].clone();
             r["ballots"].as_array_mut().unwrap().push(twice);
@@ -173,6 +192,9 @@ fn a_ballot_over_http() {
         let (fine, said) = lie(change);
         assert!(!fine, "{name} was not noticed: {said}");
     }
+    // the same honest answers, but each ballot is fetched from somewhere else
+    let elsewhere = liar(status.clone(), results.clone(), HashMap::new(), block.clone(), Some(program.url.clone()));
+    assert!(!recount(&elsewhere, &elsewhere).0, "a site must not send us to another one");
 
     // and the coins come home by themselves
     program.until("every card home", || program.get("/api/cards").as_array().unwrap().iter().all(|c| c["home_again"] == true));

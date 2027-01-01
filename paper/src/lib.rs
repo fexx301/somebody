@@ -1,7 +1,35 @@
-//! The ballot paper: one small text that fixes everything, and whose hash is the ballot's name.
+//! The ballot paper: one small text that fixes everything, and whose hash is the ballot's name. The server, the
+//! command line and the voter's browser all judge a paper with this code, so they cannot disagree about one.
 
-use crate::{problem, Result};
 use serde::{Deserialize, Serialize};
+
+/// Why a paper is no good, in words for a person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wrong(String);
+
+impl std::fmt::Display for Wrong {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Wrong {}
+
+fn problem<T>(text: &str) -> Result<T, Wrong> {
+    Err(Wrong(text.into()))
+}
+
+/// Characters that could hide or reorder words on somebody's screen: controls, marks of writing direction, and
+/// letters that look like nothing.
+fn odd(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+        )
+        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}')
+        || matches!(c, '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+}
 
 /// How deep a block must be before we build on it. Parano1d calls 18 final.
 pub const FINAL: u64 = 18;
@@ -45,11 +73,9 @@ pub struct Paper {
 }
 
 impl Paper {
-    pub fn read(json: &str) -> Result<Self> {
-        let text: Text = serde_json::from_str(json)?;
+    pub fn read(json: &str) -> Result<Self, Wrong> {
+        let text: Text = serde_json::from_str(json).map_err(|why| Wrong(format!("This isn't a ballot paper: {why}")))?;
         let asks = &text.questions;
-        // nothing that could hide or reorder words on somebody's screen
-        let odd = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
         let fits = |s: &str, most: usize| !s.trim().is_empty() && s.chars().count() <= most && !s.contains(odd);
         if text.somebody != 1 {
             return problem("This paper is from another version of Somebody.");
@@ -70,6 +96,10 @@ impl Paper {
         }
         if text.ends - text.opens > LONGEST {
             return problem("This would keep coins locked for more than five weeks.");
+        }
+        // browsers count exactly up to here
+        if text.ends >> 53 != 0 || text.crowd >> 53 != 0 {
+            return problem("These numbers are too large.");
         }
         if text.micronoid_per_ballot == 0 || text.micronoid_per_ballot > 1_000_000_000_000 {
             return problem("A ballot must cost something, and not more than a million NOID.");
@@ -103,11 +133,15 @@ mod tests {
         let read = |t: &Text| Paper::read(&serde_json::to_string(t).unwrap());
         let paper = read(&text).unwrap();
         assert!(paper.has(0, 1) && !paper.has(0, 2) && !paper.has(1, 0));
-        let wrong: [fn(&mut Text); 10] = [
+        let wrong: [fn(&mut Text); 14] = [
             |t| t.ends -= 1,
             |t| t.opens = t.closes - FINAL,
             |t| t.ends = t.opens + LONGEST + 1,
             |t| t.title = "Yes\u{202e}oN".into(),
+            |t| t.questions[0].answers[1] = "Th\u{200b}at".into(),
+            |t| t.questions[0].answers[1] = String::new(),
+            |t| t.questions[0].answers[1] = "\u{3164}".into(),
+            |t| t.crowd = u64::MAX,
             |t| t.micronoid_per_ballot = 0,
             |t| t.questions.clear(),
             |t| t.questions[0].answers.truncate(1),
@@ -119,6 +153,16 @@ mod tests {
             let mut t = text.clone();
             change(&mut t);
             assert!(read(&t).is_err());
+        }
+        // other ways to write one: no crowd, a crowd that isn't a number, something extra, the same thing twice
+        for (from, to) in [
+            (r#""crowd":10,"#, ""),
+            (r#""crowd":10"#, r#""crowd":-1"#),
+            (r#""crowd":10"#, r#""crowd":10,"more":1"#),
+            (r#""crowd":10"#, r#""crowd":10,"crowd":1"#),
+        ] {
+            let other = paper.json.replace(from, to);
+            assert!(other != paper.json && Paper::read(&other).is_err(), "{other}");
         }
         // one different letter is a different ballot
         let other = Paper::read(&paper.json.replace("This", "this")).unwrap();

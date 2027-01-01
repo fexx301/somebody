@@ -1,5 +1,5 @@
 [workspace]
-members = ["proof", "browser", "server"]
+members = ["proof", "paper", "browser", "server"]
 exclude = ["december"]
 resolver = "2"
 

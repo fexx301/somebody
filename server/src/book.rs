@@ -11,7 +11,7 @@ use crate::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use somebody_proof::{card_address, Ballot, MAX_FEE_MICRONOID};
+use somebody_proof::{card_address, Ballot, Choice, MAX_FEE_MICRONOID};
 use std::{
     collections::{BTreeSet, HashMap},
     path::Path,
@@ -39,6 +39,8 @@ struct Now {
     time: u64,
     seconds_per_block: f64,
     file: Option<File>,
+    /// Voting has closed. Stays so, even if the chain steps back a little.
+    closed: bool,
 }
 
 /// The file of cards that voters download now.
@@ -85,7 +87,7 @@ pub struct Results {
     pub ballots: Vec<Counted>,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Counted {
     pub tag: String,
     pub question: u16,
@@ -144,8 +146,10 @@ impl Book {
         if tip == self.now.lock().unwrap().tip {
             return Ok(());
         }
+        // The doors first, because they can only be read for a while. Trouble there must not stop the rest: the
+        // coins have to come home either way.
+        let doors = self.look_at_the_doors(tip);
         self.look_for_payments(tip)?;
-        self.look_at_the_doors(tip)?;
         let block = self.node.block(tip)?.ok_or_else(|| Problem("The node does not know its newest block.".into()))?;
         // the pace over the last two hours, or the last few blocks of a young chain
         let before = match self.node.block(tip.saturating_sub(240))? {
@@ -155,10 +159,18 @@ impl Book {
         {
             let mut now = self.now.lock().unwrap();
             now.tip = tip;
+            now.closed |= tip > self.paper.text.closes;
             now.time = block.time;
             now.seconds_per_block = before.and_then(|before| pace(&before, &block)).unwrap_or(30.0);
         }
-        Ok(())
+        self.tidy(&self.db.lock().unwrap())?;
+        doors
+    }
+
+    /// Empties the database's side file, where a vote that was changed would linger. If somebody is reading the
+    /// database just then, it stays until the next block.
+    fn tidy(&self, db: &Connection) -> Result<()> {
+        Ok(db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?)
     }
 
     fn look_for_payments(&self, tip: u64) -> Result<()> {
@@ -210,7 +222,7 @@ impl Book {
         let file = match written.filter(|f| f.block == block.hash) {
             Some(file) => file,
             None => {
-                let cards: BTreeSet<[u8; 32]> = self.cards_where("home_again = 0")?.into_iter().map(|c| c.0).collect();
+                let cards: BTreeSet<[u8; 32]> = self.cards_where("TRUE")?.into_iter().map(|c| c.0).collect();
                 let cards = self.node.cards(&block, &cards)?;
                 let bytes = cards.to_bytes();
                 self.db.lock().unwrap().execute(
@@ -241,8 +253,7 @@ impl Book {
     /// Checks a ballot and puts it in the box. A newer one from the same card replaces it. If the box already
     /// holds one that is as new, nothing changes and that one's sequence number comes back.
     pub fn cast(&self, bytes: &[u8]) -> Result<Option<u32>> {
-        let tip = self.now.lock().unwrap().tip;
-        if tip > self.paper.text.closes {
+        if self.closed() {
             return problem("Voting has closed.");
         }
         let ballot = Ballot::from_bytes(bytes)?;
@@ -266,8 +277,7 @@ impl Book {
         if changed == 0 {
             return Ok(Some(db.query_row("SELECT sequence FROM ballots WHERE tag = ?1", [ballot.tag], |r| r.get(0))?));
         }
-        // a vote that was changed must not linger in the database's log
-        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        self.tidy(&db)?;
         Ok(None)
     }
 
@@ -309,7 +319,7 @@ impl Book {
     }
 
     fn closed(&self) -> bool {
-        self.now.lock().unwrap().tip > self.paper.text.closes
+        self.now.lock().unwrap().closed
     }
 
     /// None until voting has closed. In order of tag, which says nothing about who came first.
@@ -388,26 +398,34 @@ fn time_can_run_backwards() {
 }
 
 /// Counts ballots that came from someone else, trusting nothing but the paper and the State root of block
-/// `opens`, which the caller looked up elsewhere. Returns the votes for each answer, and why others were left
-/// out. A published box holds one ballot for each tag, so a second one is a sign of trouble, whatever it says.
-pub fn recount(paper: &Paper, root: [u8; 32], ballots: &[Vec<u8>]) -> (Vec<Vec<u64>>, Vec<String>) {
-    let mut counts: Vec<Vec<u64>> = paper.text.questions.iter().map(|q| vec![0; q.answers.len()]).collect();
-    let mut seen: BTreeSet<[u8; 32]> = BTreeSet::new();
-    let mut left_out = vec![];
-    for (i, bytes) in ballots.iter().enumerate() {
-        let checked = Ballot::from_bytes(bytes).map_err(Problem::from).and_then(|b| {
-            b.check(&paper.terms, &[root])?;
-            if paper.has(b.choice.question, b.choice.answer) {
-                Ok(b)
-            } else {
-                problem("the answer isn't on the paper")
-            }
-        });
-        match checked {
-            Err(why) => left_out.push(format!("ballot {}: {why}", i + 1)),
-            Ok(b) if seen.insert(b.tag) => counts[b.choice.question as usize][b.choice.answer as usize] += 1,
-            Ok(_) => left_out.push(format!("ballot {}: this card's vote is already in", i + 1)),
-        }
+/// `opens`, which the caller looked up elsewhere.
+pub struct Recount<'a> {
+    paper: &'a Paper,
+    root: [u8; 32],
+    seen: BTreeSet<[u8; 32]>,
+    /// For each question, the votes for each answer.
+    pub counts: Vec<Vec<u64>>,
+}
+
+impl<'a> Recount<'a> {
+    pub fn new(paper: &'a Paper, root: [u8; 32]) -> Self {
+        let counts = paper.text.questions.iter().map(|q| vec![0; q.answers.len()]).collect();
+        Recount { paper, root, seen: BTreeSet::new(), counts }
     }
-    (counts, left_out)
+
+    /// Counts one ballot and returns what it says, or why it can't be counted. A published box holds one ballot
+    /// for each tag, so a second one is a sign of trouble, whatever it says.
+    pub fn add(&mut self, bytes: &[u8]) -> Result<Counted> {
+        let ballot = Ballot::from_bytes(bytes)?;
+        ballot.check(&self.paper.terms, &[self.root])?;
+        let Choice { question, answer, sequence } = ballot.choice;
+        if !self.paper.has(question, answer) {
+            return problem("the answer isn't on the paper");
+        }
+        if !self.seen.insert(ballot.tag) {
+            return problem("this card's vote is already in");
+        }
+        self.counts[question as usize][answer as usize] += 1;
+        Ok(Counted { tag: hex::encode(ballot.tag), question, answer, sequence })
+    }
 }

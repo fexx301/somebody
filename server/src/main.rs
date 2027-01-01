@@ -2,7 +2,7 @@
 
 use somebody::{
     address,
-    book::{recount, Book, Counted, Results},
+    book::{Book, Recount, Results},
     node::{Node, Official},
     paper::{Paper, Question, Text},
     pretend::Pretend,
@@ -173,71 +173,80 @@ fn company(book: &Book, chain: &Pretend, voters: u8, pace: Duration) -> Result<(
     Ok(())
 }
 
-fn get<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
-    Ok(ureq::get(url)
-        .call()
-        .map_err(|e| Problem(format!("{url}: {e}")))?
-        .body_mut()
-        .with_config()
-        .limit(50_000_000)
-        .read_json()?)
+/// Follows no redirects, so that a site can't send us somewhere else, and waits a minute at most.
+fn web() -> ureq::Agent {
+    ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(Duration::from_secs(60))).build().into()
+}
+
+fn get(url: &str, most: u64) -> Result<Vec<u8>> {
+    let mut reply = web().get(url).call().map_err(|e| Problem(format!("{url}: {e}")))?;
+    Ok(reply.body_mut().with_config().limit(most).read_to_vec()?)
+}
+
+fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
+    serde_json::from_slice(&get(url, 50_000_000)?).map_err(|e| Problem(format!("{url}: {e}")))
+}
+
+/// The site's address, without the page on it.
+fn site_of(link: &str) -> &str {
+    let site = link.split(['#', '?']).next().unwrap_or("").trim_end_matches('/');
+    site.strip_suffix("/ballot").unwrap_or(site)
 }
 
 fn count_again(link: &str, explorer: &str) -> Result<()> {
-    let (site, name) = link.split_once('#').unwrap_or((link, ""));
-    let site = site.trim_end_matches('/').trim_end_matches("/ballot");
-    let status: serde_json::Value = get(&format!("{site}/api/ballot"))?;
+    let (site, name) = (site_of(link), link.split_once('#').map_or("", |(_, name)| name).to_lowercase());
+    let status: serde_json::Value = get_json(&format!("{site}/api/ballot"))?;
     let paper = Paper::read(status["paper"].as_str().unwrap_or(""))?;
     let hash = hex::encode(paper.terms.hash);
     println!("{}\nPaper {hash}", paper.text.title);
-    if !hash.starts_with(name) {
-        return problem("This is NOT the ballot that your link names.");
+    match name.len() {
+        0 => println!("Your link doesn't name a ballot, so this checks whichever one the site shows."),
+        16.. if hash.starts_with(&name) => {}
+        _ => return problem("This is NOT the ballot that your link names."),
     }
-    let results: Results = get(&format!("{site}/api/results"))?;
+    let results: Results = get_json(&format!("{site}/api/results"))?;
+    if !results.ballots.is_sorted_by(|a, b| a.tag < b.tag) {
+        return problem("The site lists votes twice, or in an order that could show who came first.");
+    }
     let height = paper.text.opens;
-    let found: serde_json::Value = get(&format!("{explorer}/v1/blocks/{height}"))?;
+    let found: serde_json::Value = get_json(&format!("{}/v1/blocks/{height}", explorer.trim_end_matches('/')))?;
     if found["height"] != height {
         return problem(format!("The explorer at {explorer} did not answer with block {height}."));
     }
     let mut root = [0; 32];
     hex::decode_to_slice(found["state_root"].as_str().unwrap_or(""), &mut root)?;
     println!("Block {height} looked up at {explorer}");
-    let mut ballots = vec![];
+
+    let (mut recount, mut wrong) = (Recount::new(&paper, root), 0);
     for listed in &results.ballots {
         let mut tag = [0; 32];
         hex::decode_to_slice(&listed.tag, &mut tag)?;
-        let url = format!("{site}/api/ballots/{}", hex::encode(tag));
-        ballots.push(ureq::get(&url).call()?.body_mut().with_config().limit(400_000).read_to_vec()?);
+        let why = match recount.add(&get(&format!("{site}/api/ballots/{}", hex::encode(tag)), 400_000)?) {
+            Ok(ballot) if ballot == *listed => continue,
+            Ok(_) => "the site lists something else".into(),
+            Err(why) => why.0,
+        };
+        println!("Wrong: ballot {}: {why}", listed.tag);
+        wrong += 1;
     }
-    let (counts, mut left_out) = recount(&paper, root, &ballots);
-    for (listed, bytes) in results.ballots.iter().zip(&ballots) {
-        let sent = Ballot::from_bytes(bytes).ok().map(|b| {
-            let Choice { question, answer, sequence } = b.choice;
-            Counted { tag: hex::encode(b.tag), question, answer, sequence }
-        });
-        if sent.as_ref() != Some(listed) {
-            left_out.push(format!("the site lists ballot {} but sends something else", listed.tag));
-        }
-    }
-    left_out.iter().for_each(|why| println!("Wrong: {why}"));
-    for (question, votes) in paper.text.questions.iter().zip(&counts) {
+    for (question, votes) in paper.text.questions.iter().zip(&recount.counts) {
         println!("\n{}", question.ask);
         question.answers.iter().zip(votes).for_each(|(answer, n)| println!("{n:>6}  {answer}"));
     }
-    if results.counts != counts || !left_out.is_empty() {
+    if results.counts != recount.counts || wrong > 0 {
         return problem("\nThis does NOT match what the site says.");
     }
-    println!("\n{} ballots checked here. This matches the site.", ballots.len());
+    println!("\n{} ballots checked here. This matches the site.", results.ballots.len());
     Ok(())
 }
 
-fn home(site: &str, node: &str) -> Result<()> {
-    let site = site.trim_end_matches('/');
-    let status: serde_json::Value = get(&format!("{site}/api/ballot"))?;
+fn home(link: &str, node: &str) -> Result<()> {
+    let site = site_of(link);
+    let status: serde_json::Value = get_json(&format!("{site}/api/ballot"))?;
     let paper = Paper::read(status["paper"].as_str().unwrap_or(""))?;
     let node = Official::without_database(node);
     let node: &dyn Node = &node;
-    let cards: Vec<serde_json::Value> = get(&format!("{site}/api/cards"))?;
+    let cards: Vec<serde_json::Value> = get_json(&format!("{site}/api/cards"))?;
     for card in cards {
         let read = |key: &str| address::read(card[key].as_str().unwrap_or(""));
         let (at, seat, home) = (read("address")?, read("seat")?, read("home")?);

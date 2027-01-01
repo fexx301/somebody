@@ -1,7 +1,7 @@
 //! A whole ballot on a pretend chain: the same server code, with every block and payment under our control.
 
 use somebody::{
-    book::{recount, Book},
+    book::{Book, Recount},
     node::Node,
     paper::{Paper, Question, Text},
     pretend::Pretend,
@@ -14,6 +14,13 @@ use std::{path::PathBuf, sync::Arc};
 
 const NOID: u64 = 1_000_000;
 
+/// The votes for each answer, and how many ballots could not be counted.
+fn recount(paper: &Paper, root: [u8; 32], ballots: &[Vec<u8>]) -> (Vec<Vec<u64>>, usize) {
+    let mut count = Recount::new(paper, root);
+    let wrong = ballots.iter().filter(|b| count.add(b).is_err()).count();
+    (count.counts, wrong)
+}
+
 struct Hall {
     chain: Arc<Pretend>,
     book: Book,
@@ -22,9 +29,13 @@ struct Hall {
 
 impl Hall {
     fn open(name: &str) -> Self {
+        Self::with(name, |_| ())
+    }
+
+    fn with(name: &str, change: impl Fn(&mut Text)) -> Self {
         let folder = std::env::temp_dir().join(format!("somebody-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let text = Text {
+        let mut text = Text {
             somebody: 1,
             title: "Rehearsal".into(),
             questions: vec![Question { ask: "What next?".into(), answers: vec!["This".into(), "That".into(), "Neither".into()] }],
@@ -34,6 +45,7 @@ impl Hall {
             closes: 1_060,
             ends: 1_070,
         };
+        change(&mut text);
         let chain = Arc::new(Pretend::new(1_000));
         let paper = Paper::read(&serde_json::to_string(&text).unwrap()).unwrap();
         let book = Book::open(paper, chain.clone(), &folder.join("ballot.sqlite")).unwrap();
@@ -154,13 +166,13 @@ fn a_whole_ballot() {
     let node: &dyn Node = &*hall.chain;
     let root = node.block(1_020).unwrap().unwrap().root;
     let again = |ballots: &[Vec<u8>]| recount(&book.paper, root, ballots);
-    assert_eq!(again(&ballots), (results.counts.clone(), vec![]));
+    assert_eq!(again(&ballots), (results.counts.clone(), 0));
     // adding a copy, an old version and a forgery changes nothing, and none of it goes unnoticed
     let stuffed = [ballots.clone(), vec![ballots[0].clone(), first.clone(), altered]].concat();
     let (counts, left_out) = again(&stuffed);
-    assert_eq!((counts, left_out.len()), (vec![vec![2, 1, 3]], 3));
+    assert_eq!((counts, left_out), (vec![vec![2, 1, 3]], 3));
     // and ballots from any other block are left out
-    assert_eq!(again(&[ballots.clone(), vec![other]].concat()).1.len(), 1);
+    assert_eq!(again(&[ballots.clone(), vec![other]].concat()).1, 1);
     assert_eq!(recount(&book.paper, node.block(1_021).unwrap().unwrap().root, &ballots).0, [[0, 0, 0]]);
 
     // the coins: nothing moves before block 1,070, then everything goes home, even what came too late
@@ -245,7 +257,7 @@ fn a_box_with_two_votes_from_one_card_is_wrong() {
     let root = hall.book.file().unwrap().root;
     for box_ in [[yes.clone(), no.clone()], [no, yes]] {
         let (counts, wrong) = recount(&hall.book.paper, root, &box_);
-        assert_eq!((counts[0].iter().sum::<u64>(), wrong.len()), (1, 1));
+        assert_eq!((counts[0].iter().sum::<u64>(), wrong), (1, 1));
     }
 }
 
@@ -268,6 +280,15 @@ fn a_changed_vote_leaves_no_trace() {
     assert!(found(&first));
     hall.book.cast(&second).unwrap();
     assert!(found(&second) && !found(&first), "the first vote is still somewhere on disk");
+
+    // somebody reads the database while a vote is changed: the old one goes with the next block
+    let reader = rusqlite::Connection::open(hall.folder.join("ballot.sqlite")).unwrap();
+    reader.execute_batch("BEGIN; SELECT COUNT(*) FROM ballots;").unwrap();
+    hall.book.cast(&hall.ballot(&ada, 0, 2, 3).unwrap()).unwrap();
+    assert!(found(&second), "or this test shows nothing");
+    reader.execute_batch("COMMIT;").unwrap();
+    hall.until(1_039);
+    assert!(!found(&second));
 }
 
 /// The server may be away when the doors close. The node remembers that block for 36 more.
@@ -287,6 +308,39 @@ fn the_doors_can_be_read_late_but_not_too_late() {
     hall.chain.mine(47);
     assert!(hall.book.look().unwrap_err().0.contains("cannot show us the State after block 1020"));
     assert!(hall.book.file().is_none() && hall.book.results().unwrap().is_none());
+    // the ballot is lost, and the coins still go home
+    assert_eq!(hall.book.status().unwrap().tip, 1_057);
+    hall.chain.mine(13);
+    assert!(hall.book.look().is_err());
+    assert_eq!(hall.book.send_home(100).unwrap(), 1);
+
+    // away from before the doors closed until after somebody else sent the card home: it is still on the list
+    let hall = Hall::with("asleep", |t| (t.closes, t.ends) = (1_039, 1_040));
+    let ada = hall.voter(1, 10 * NOID);
+    hall.until(1_010);
+    hall.chain.mine(30);
+    let node: &dyn Node = &*hall.chain;
+    let (terms, card) = (&hall.book.paper.terms, ada.address(&hall.book.paper.terms));
+    node.send_home(terms, &ada.public_seat(), &ada.home, &node.held(&card).unwrap().unwrap()).unwrap();
+    hall.chain.mine(5);
+    hall.book.look().unwrap();
+    assert!(hall.book.cards().unwrap()[0].home_again);
+    assert!(Cards::from_bytes(&hall.book.file().unwrap().bytes).unwrap().find(&card).is_some());
+}
+
+/// The chain can step back a block or two. A box that has been opened must not close again and take votes.
+#[test]
+fn closed_stays_closed() {
+    let hall = Hall::open("closed");
+    let ada = hall.voter(1, 10 * NOID);
+    hall.until(1_038);
+    let late = hall.ballot(&ada, 0, 0, 1).unwrap();
+    hall.until(1_061);
+    assert!(hall.book.results().unwrap().is_some());
+    hall.chain.step_back(2);
+    hall.book.look().unwrap();
+    assert_eq!(hall.book.status().unwrap().tip, 1_059);
+    assert!(hall.book.cast(&late).is_err() && hall.book.results().unwrap().is_some());
 }
 
 #[test]
