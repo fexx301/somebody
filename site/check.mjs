@@ -1,0 +1,103 @@
+// Walks through the practice vote like a visitor, in real Chrome, and fails if anything is off.
+// node check.mjs [folder for screenshots] [width] [height]
+import puppeteer from "puppeteer-core";
+import { preview } from "vite";
+
+const [shots, width = 1440, height = 900] = process.argv.slice(2);
+const server = await preview({ preview: { port: 4179, strictPort: false }, logLevel: "error" });
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  headless: true,
+});
+const problems = [];
+const expect = (what, ok) => ok || problems.push(what);
+try {
+  const page = await browser.newPage();
+  const phone = Number(width) < 700;
+  await page.setViewport({ width: Number(width), height: Number(height), deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, isMobile: phone });
+  page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
+  let n = 0;
+  const shot = async (name) => shots && (await page.screenshot({ path: `${shots}/${width}-${String(n++).padStart(2, "0")}-${name}.png` }));
+  const text = (selector) => page.$eval(selector, (e) => e.textContent);
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+  const see = async (selector) => {
+    await page.$eval(selector, (e) => e.scrollIntoView({ behavior: "instant", block: "start" }));
+    await pause(500);
+  };
+
+  await page.goto(server.resolvedUrls.local[0], { waitUntil: "networkidle0" });
+  await page.waitForSelector(".doors .door.open");
+  await pause(950);
+  await shot("hall");
+  const fits = (selector) => page.$eval(selector, (e) => {
+    const range = document.createRange();
+    range.selectNodeContents(e);
+    return [...range.getClientRects()].every((r) => r.left >= 0 && r.right <= innerWidth);
+  });
+  expect("the headline fits", await fits("#title"));
+  expect("no sideways scrolling", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await see("#practice");
+  await shot("paper");
+  await page.click(".paper button");
+  expect("asks for a mark first", (await text(".how")) === "Mark one box first.");
+  await page.click(".paper label:nth-of-type(3)");
+  await pause(500);
+  await shot("marked");
+  await page.click(".paper button");
+  await pause(560);
+  await shot("folding");
+  await pause(560);
+  await shot("folded");
+  await pause(700);
+  await shot("into-the-door");
+  await page.waitForSelector(".receipt.out", { timeout: 20000 });
+  await pause(1500);
+  await shot("posted");
+  expect("somebody voted", (await text("#beside h2")) === "Somebody voted.");
+  expect("the next step is on screen", await page.$eval("#beside .button", (e) => {
+    const { top, bottom } = e.getBoundingClientRect();
+    return top >= 0 && bottom <= innerHeight;
+  }));
+
+  await page.click("#beside .button");
+  await page.waitForFunction(() => document.querySelector("#count-title").textContent.startsWith("12 votes"), { timeout: 60000 });
+  await page.waitForSelector("#record-ballots li");
+  await pause(700);
+  await shot("count");
+  expect("twelve votes on the tally", (await page.$$eval("#tally output", (all) => all.reduce((s, o) => s + Number(o.value), 0))) === 12);
+  expect("exactly one is mine", (await page.$$("#tally .mine")).length === 1);
+  await see("#record");
+  await page.hover("#record-cards li:nth-child(4)");
+  await pause(700);
+  expect("one line to every vote", (await page.$$("#maybes path")).length === 12);
+  await shot("record");
+
+  await see(".cheat");
+  for (const button of await page.$$("#cheats button")) await button.click();
+  await page.waitForFunction(() => document.querySelectorAll("#cheats .stamp").length === 6, { timeout: 60000 });
+  await pause(500);
+  await shot("cheats");
+  await see("#coins");
+  await shot("coins");
+  await see("#limits");
+  await shot("limits");
+
+  // change the vote: the count must still be twelve, with the new answer
+  await see("#practice");
+  await page.click("#beside .second");
+  await page.click(".paper label:nth-of-type(2)");
+  await page.click(".paper button");
+  await page.waitForSelector(".receipt.out", { timeout: 20000 });
+  await page.click("#beside .button");
+  await page.waitForFunction(() => document.querySelector("#count-title").textContent.startsWith("12 votes"), { timeout: 60000 });
+  expect("a changed vote replaces the old one", (await page.$$("#tally li:nth-child(2) .mine")).length === 1);
+} catch (error) {
+  problems.push(error.message);
+} finally {
+  await browser.close();
+  await server.close();
+}
+console.log(problems.length ? `PROBLEMS\n${problems.join("\n")}` : "everything works");
+process.exit(problems.length ? 1 : 0);

@@ -1,0 +1,18 @@
+{
+  "name": "somebody-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "wasm": "cargo build --release --target wasm32-unknown-unknown -p somebody-browser && cp ../target/wasm32-unknown-unknown/release/somebody_browser.wasm src/ballot.wasm",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "@fontsource-variable/public-sans": "^6.0.2"
+  }
+}

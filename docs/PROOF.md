@@ -1,0 +1,58 @@
+# How a ballot proves itself
+
+Code: [`proof/`](../proof/src). **Nobody outside this project has reviewed it.** The numbers below are our own working.
+
+## What a ballot claims
+
+> I know the secret of a seat. A voter card with this paper's terms and that seat holds a coin in the State with this root. It is ordinary NOID, and enough that the card has a ballot with my number. This is that ballot's tag.
+
+Public: the State root, the ballot paper (hash, end block, NOID per ballot), the question, the answer, a sequence number and the tag. Hidden: the seat's secret, the return address, the amount, the coin's place, and which of the card's ballots this is.
+
+| Rule | Without it |
+|---|---|
+| The prover knows the seat's secret | Anyone could vote with a card whose return slip they have seen |
+| The tag belongs to that seat, question and ballot number | One card could vote again and again |
+| The card has exactly this paper's terms | Coins that come home early, or are locked for another ballot, could vote |
+| The coin is ordinary NOID | A token record could pose as a coin |
+| It holds enough for this ballot number | 9 NOID could vote, or 10 NOID twice |
+| The coin is in the State | A card nobody paid for could vote |
+| Every bit is 0 or 1 | Amounts could be faked while every sum still adds up |
+
+Every row is a test in [`tests.rs`](../proof/src/tests.rs): the attack works with its rule switched off, and fails with it on.
+
+The hashes inside the statement are Parano1d's own (Poseidon2b over GF(2^128)). [`chain.rs`](../proof/src/chain.rs) writes each one once and uses it both to work out addresses and to prove them. Tests compare them with Parano1d's code, and compare a whole card address with the answer given by its v2.1.0 program.
+
+## How the proof works
+
+It is [Ligero](https://eprint.iacr.org/2022/1608), made non-interactive with BLAKE3: hashes and polynomials, no trusted setup, no curves or lattices.
+
+1. The statement becomes about 22,900 multiplications `x * y = z` and linear rules between the values.
+2. The values fill rows of 848 cells. Each row gets 176 random cells and is read as a polynomial of degree below 1,024.
+3. The prover evaluates every polynomial at 16,384 other points and commits to those columns in a hash tree.
+4. Three random questions, drawn from the statement and the commitment, each cover all rows at once: are the rows polynomials, do the linear rules hold, is every multiplication right? Random masks hide the answers.
+5. 160 random columns are opened, and the three answers are checked there.
+
+A ballot is 339 KB. It takes about 0.2 s to make natively and under a second in desktop Chrome.
+
+## Why a false ballot fails
+
+- **Columns.** A cheat must have all 160 opened columns land where its lie does not show. That is at most a 0.5625 share of them: (16,384 + 2,048) / 2 of 16,384. So about 2^-133.
+- **Random questions.** The weakest step is the test that all rows are close to polynomials, whose known error is the number of points over the size of the field: 2^14 / 2^128 = 2^-114 ([Ben-Sasson and others, 2020](https://eprint.iacr.org/2020/654)).
+- **No interaction.** The questions come from a hash, so a cheat can try again. Each try costs hashing work, and the chance per try is the sum above: **about 2^114 tries.**
+
+## Why it says nothing else
+
+- Any 160 opened values of a row can be produced by its 176 random cells alone, whatever the data is. A test checks that this map has full rank.
+- The three answers are covered by masks that are uniform apart from what an honest answer must satisfy anyway.
+- Each column is hashed with its own random value, so unopened columns cannot be guessed.
+- The tag is a hash of a 256-bit secret. Without it, tags for different questions look unrelated.
+
+Nothing is encrypted, so there is no key that could open a ballot later.
+
+## What this does not cover
+
+- **The proof speaks about one State root.** Whoever counts must accept only roots of final blocks before the end block, and keep one ballot per tag.
+- **A crowd is still needed.** The proof hides a card among the cards in that State. With few cards, or a unanimous result, the result itself gives people away.
+- **Assumptions:** Poseidon2b and BLAKE3 behave like good hash functions, and the device's random numbers are random.
+- **The tree depth is fixed at 24,** today's State size. If the chain grows its State, this needs a new version.
+- **Only the card's address ties it to the paper's first 128 bits.** The ballot itself is tied to all 256.

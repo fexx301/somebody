@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Somebody: a secret ballot for NOID holders</title>
+    <meta name="description" content="Lock coins, vote, and get them back. Anyone can check the count. Nobody can see who chose what." />
+    <meta name="theme-color" content="#0e0e10" />
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#practice">Skip to the practice vote</a>
+
+    <header class="bar">
+      <a class="brand" href="/" aria-label="Somebody, home">
+        <svg class="logo" viewBox="0 0 435 614" aria-hidden="true">
+          <path class="pillar" d="M162 0H81A81 81 0 0 0 0 81v401a81 81 0 0 0 81 81h81z" />
+          <path class="pillar" d="M273 51h81a81 81 0 0 1 81 81v401a81 81 0 0 1-81 81h-81z" />
+          <path class="slit" d="M199 133h36v348h-36z" />
+        </svg>
+        <span>Somebody</span>
+      </a>
+      <nav aria-label="On this page">
+        <a href="#practice">Practice vote</a>
+        <a href="#coins">Your coins</a>
+        <a href="#limits">What we can’t promise</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hall" aria-labelledby="title">
+        <div class="doors" id="doors" role="img" aria-label="A row of identical doors. One opens for a moment, lets out some light, and closes. You cannot tell whose it was."></div>
+        <h1 id="title">Somebody voted. <span>Nobody knows who.</span></h1>
+        <div class="invite">
+          <p>A secret ballot for people who hold NOID. Lock coins, vote, and get them back. Anyone can check the count.</p>
+          <div>
+            <a class="button" href="#practice">Try a practice vote</a>
+            <p class="aside">You need no coins for this one. The first real ballot opens on 11 January.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="booth" id="practice" aria-label="Practice vote">
+        <div class="beside" id="beside" aria-live="polite"></div>
+        <div class="stage" id="stage"></div>
+      </section>
+
+      <section class="count" id="count" aria-labelledby="count-title" hidden>
+        <div class="count-head">
+          <h2 id="count-title"></h2>
+          <p id="count-status" aria-live="polite"></p>
+        </div>
+        <ol class="tally" id="tally"></ol>
+        <p class="punchline" id="punchline"></p>
+
+        <div class="record" id="record">
+          <svg class="maybes" id="maybes" aria-hidden="true"></svg>
+          <div>
+            <h3>On the chain</h3>
+            <p>Anyone can see these cards. Each one locked 10 NOID.</p>
+            <ul id="record-cards"></ul>
+          </div>
+          <div>
+            <h3>In the box</h3>
+            <p>Anyone can see these votes. Each one proves it came from a card.</p>
+            <ul id="record-ballots"></ul>
+          </div>
+          <p class="verdict" id="verdict">That is the whole record, and all we would have too. Point at any card and try to find its vote.</p>
+        </div>
+      </section>
+
+      <section class="cheat" aria-labelledby="cheat-title">
+        <div class="cheat-head">
+          <h2 id="cheat-title">Go on, cheat.</h2>
+          <p>An honest app would stop you. So we built a dishonest one that makes the false ballot anyway. Press a button, and the real count looks at what it made.</p>
+        </div>
+        <ol id="cheats"></ol>
+      </section>
+
+      <section class="coins" id="coins" aria-labelledby="coins-title">
+        <h2 id="coins-title">Your coins come home.</h2>
+        <ol class="span">
+          <li>
+            <strong>You lock 10 NOID.</strong>
+            <span>Send it to your card from any wallet, as a normal payment. We never ask for your wallet’s secret.</span>
+          </li>
+          <li>
+            <strong>You vote.</strong>
+            <span>Until the vote ends, nobody can open the card. Not you, not us, not a thief. That stops the same coins voting twice.</span>
+          </li>
+          <li>
+            <strong>It comes home.</strong>
+            <span>The card knows one address, and it’s yours. Anyone can press the button that sends it there, even if this site is gone.</span>
+          </li>
+        </ol>
+        <p class="proof">We tried it on the real chain on 30 December. 1 NOID went in, voted once, and came home. The round trip cost 0.0148 NOID.</p>
+      </section>
+
+      <section class="limits" id="limits" aria-labelledby="limits-title">
+        <h2 id="limits-title">What we can’t promise</h2>
+        <dl>
+          <div><dt>We can’t hide that you took part.</dt><dd>Locking a card is public. Your choice is not.</dd></div>
+          <div><dt>We can’t hide you in a crowd of three.</dt><dd>If everyone picks the same answer, everyone knows yours. You’ll see how many cards are in before you vote.</dd></div>
+          <div><dt>We can’t count people.</dt><dd>Only coins. Someone with more NOID can hold more cards.</dd></div>
+          <div><dt>We can’t stop you telling.</dt><dd>You can always choose to show someone your own vote.</dd></div>
+          <div><dt>We can’t say an expert has checked the maths.</dt><dd>The proof is new, and nobody outside this project has reviewed it yet.</dd></div>
+        </dl>
+      </section>
+    </main>
+
+    <footer>
+      <svg class="logo" viewBox="0 0 435 614" aria-hidden="true">
+        <path class="pillar" d="M162 0H81A81 81 0 0 0 0 81v401a81 81 0 0 0 81 81h81z" />
+        <path class="pillar" d="M273 51h81a81 81 0 0 1 81 81v401a81 81 0 0 1-81 81h-81z" />
+        <path class="slit" d="M199 133h36v348h-36z" />
+      </svg>
+      <p>Built on Parano1d for BEYONDQUANTUM, January 2027.</p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

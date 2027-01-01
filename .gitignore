@@ -10,3 +10,6 @@ seat.bin
 *.sqlite*
 node-data/
 private/
+
+# built from browser/ by `npm run wasm`
+site/src/ballot.wasm
