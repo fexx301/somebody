@@ -123,7 +123,7 @@ impl Circuit {
 
     /// Fills the last row.
     pub fn pad_to(&mut self, multiple: usize) {
-        while self.z.len() % multiple != 0 {
+        while !self.z.len().is_multiple_of(multiple) {
             self.private(0);
         }
     }

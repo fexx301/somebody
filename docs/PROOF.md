@@ -18,7 +18,7 @@ Public: the State root, the ballot paper (hash, end block, NOID per ballot), the
 | The coin is in the State | A card nobody paid for could vote |
 | Every bit is 0 or 1 | Amounts could be faked while every sum still adds up |
 
-Every row is a test in [`tests.rs`](../proof/src/tests.rs): the attack works with its rule switched off, and fails with it on.
+Every row is a test in [`tests.rs`](../proof/src/tests.rs). For six of them, the test also switches the rule off and shows that the attack then works. The card's terms cannot be switched off, because they are part of its address; there the test tries cards that end earlier, end later, or belong to another ballot.
 
 The hashes inside the statement are Parano1d's own (Poseidon2b over GF(2^128)). [`chain.rs`](../proof/src/chain.rs) writes each one once and uses it both to work out addresses and to prove them. Tests compare them with Parano1d's code, and compare a whole card address with the answer given by its v2.1.0 program.
 
@@ -32,7 +32,7 @@ It is [Ligero](https://eprint.iacr.org/2022/1608), made non-interactive with BLA
 4. Three random questions, drawn from the statement and the commitment, each cover all rows at once: are the rows polynomials, do the linear rules hold, is every multiplication right? Random masks hide the answers.
 5. 160 random columns are opened, and the three answers are checked there.
 
-A ballot is 339 KB. It takes about 0.2 s to make natively and under a second in desktop Chrome.
+A ballot is 339 KB. On an M4 Pro it takes 0.17 s to make and 0.11 s to check; in Chrome on the same computer, 0.67 s and 0.51 s. Phones have not been timed.
 
 ## Why a false ballot fails
 

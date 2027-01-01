@@ -313,12 +313,14 @@ impl Proof {
     pub fn read(mut bytes: &[u8]) -> Option<Self> {
         let from = &mut bytes;
         let cap = (0..CAP).map(|_| take(from)).collect::<Option<_>>()?;
-        let answers = Answers { rows: elements(from, ROW)?, wiring: elements(from, 2 * ROW)?, products: elements(from, 2 * ROW)? };
+        let answers =
+            Answers { rows: elements(from, ROW)?, wiring: elements(from, 2 * ROW)?, products: elements(from, 2 * ROW)? };
         let height = u16::from_le_bytes(take(from)?) as usize;
         if from.len() != OPENED * (height * 16 + PATH * 32) {
             return None;
         }
-        let column = |_| Some(Column { values: elements(from, height)?, path: (0..PATH).map(|_| take(from)).collect::<Option<_>>()? });
+        let column =
+            |_| Some(Column { values: elements(from, height)?, path: (0..PATH).map(|_| take(from)).collect::<Option<_>>()? });
         let columns = (0..OPENED).map(column).collect::<Option<_>>()?;
         Some(Proof { cap, answers, columns })
     }

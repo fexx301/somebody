@@ -263,7 +263,11 @@ const MAGIC: &[u8; 16] = b"somebody ballot1";
 
 fn check_paper(paper: &Paper) -> Result<(), Error> {
     let fits = paper.unit != 0 && paper.unit.checked_mul(MAX_BALLOTS as u64).is_some();
-    if fits { Ok(()) } else { Err(Error::BadPaper) }
+    if fits {
+        Ok(())
+    } else {
+        Err(Error::BadPaper)
+    }
 }
 
 /// What a tag is for: this paper and this question. The last four bits are left free for the ballot number.

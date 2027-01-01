@@ -14,7 +14,12 @@ fn state(coins: &[([u8; 32], u64, u64)]) -> ([u8; 32], Vec<Coin>) {
     let places: Vec<u32> = (0..coins.len() as u32).map(|i| (i * 7_654_321 + 595_381) % (1 << DEPTH)).collect();
     let entry = |c: &([u8; 32], u64, u64)| state::Entry { coin: c.1 as u128 | (c.2 as u128) << 64, owner: c.0 };
     let (root, paths) = state::tree(&places.iter().copied().zip(coins.iter().map(entry)).collect(), &places);
-    let coin = |((c, place), path): ((&([u8; 32], u64, u64), &u32), state::Path)| Coin { amount: c.1, creation: c.2, place: *place, path };
+    let coin = |((c, place), path): ((&([u8; 32], u64, u64), &u32), state::Path)| Coin {
+        amount: c.1,
+        creation: c.2,
+        place: *place,
+        path,
+    };
     (root, coins.iter().zip(&places).zip(paths).map(coin).collect())
 }
 
@@ -88,8 +93,11 @@ fn voting_twice_with_a_made_up_tag() {
 fn voting_with_too_little_noid() {
     let paper = paper();
     let (small, ten, rich) = (Card::new([1; 32]).unwrap(), Card::new([2; 32]).unwrap(), Card::new([3; 32]).unwrap());
-    let (root, coins) =
-        state(&[(small.address(&paper), 10 * NOID - 1, 5), (ten.address(&paper), 10 * NOID, 6), (rich.address(&paper), 5_000 * NOID, 7)]);
+    let (root, coins) = state(&[
+        (small.address(&paper), 10 * NOID - 1, 5),
+        (ten.address(&paper), 10 * NOID, 6),
+        (rich.address(&paper), 5_000 * NOID, 7),
+    ]);
     for (name, card, coin, nth) in [
         ("one microNOID short", &small, &coins[0], 0),
         ("second ballot from 10 NOID", &ten, &coins[1], 1),
@@ -232,7 +240,9 @@ fn damaged_files_are_refused_without_crashing() {
     assert_eq!(Ballot::from_bytes(&good).unwrap().to_bytes(), good);
 
     let longer = [&good[..], &[0]].concat();
-    for file in [&[][..], &good[..15], &good[..100], &good[..good.len() - 1], &longer, &vec![0xff; good.len()], &vec![0; 5_000_000]] {
+    for file in
+        [&[][..], &good[..15], &good[..100], &good[..good.len() - 1], &longer, &vec![0xff; good.len()], &vec![0; 5_000_000]]
+    {
         assert_eq!(Ballot::from_bytes(file).err(), Some(Error::NotABallot));
     }
     // a flipped bit anywhere, and a column height that lies
@@ -250,4 +260,21 @@ fn damaged_files_are_refused_without_crashing() {
             });
         }
     });
+}
+
+/// cargo test --release timing -- --ignored --nocapture
+#[test]
+#[ignore = "prints how long a ballot takes"]
+fn timing() {
+    let paper = paper();
+    let card = Card::new([1; 32]).unwrap();
+    let (root, coins) = state(&[(card.address(&paper), 10 * NOID, 5), ([7; 32], 1, 1)]);
+    for _ in 0..3 {
+        let start = std::time::Instant::now();
+        let ballot = Ballot::cast(&paper, &card, &coins[0], &root, 0, choice(1)).unwrap();
+        let made = start.elapsed();
+        let start = std::time::Instant::now();
+        ballot.check(&paper, &[root]).unwrap();
+        println!("made in {made:?}, checked in {:?}", start.elapsed());
+    }
 }

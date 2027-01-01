@@ -188,7 +188,7 @@ impl Chain {
 pub fn doorman_address() -> [u8; 32] {
     let half = |i: usize| Block128(u128::from_le_bytes(DOORMAN_WALLET[i..i + 16].try_into().unwrap()));
     let mut sponge = Poseidon2bSponge::with_iv([Block128(0); 2]);
-    for v in [half(0), half(16), Block128(0), Block128(0x6E6F_6964_2D64_6572_69)] {
+    for v in [half(0), half(16), Block128(0), Block128(0x6e_6f69_642d_6465_7269)] {
         sponge.absorb(v);
     }
     derive_address(&SpendSecret::from_bytes(sponge.finalize())).0
