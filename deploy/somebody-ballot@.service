@@ -1,0 +1,22 @@
+# A ballot under a path of its own, /b/NAME/, for another project or a test. deploy/host.sh prepares one. Starting
+# this lets it send cards home after the end.
+[Unit]
+Description=Somebody, ballot %i
+Requires=parano1d.service
+After=parano1d.service
+
+[Service]
+User=somebody
+EnvironmentFile=/etc/somebody/%i.env
+ExecStart=/usr/local/bin/somebody serve --paper /var/lib/somebody/%i/paper.json --folder /var/lib/somebody/%i/ballot --site /opt/somebody/site --node http://127.0.0.1:9601 --node-data /var/lib/somebody/node --listen 127.0.0.1:${PORT} --send-home
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/somebody
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

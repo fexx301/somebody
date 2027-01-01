@@ -55,6 +55,17 @@ install -m 644 deploy/Caddyfile /etc/caddy/Caddyfile
 install -d /etc/systemd/system/caddy.service.d
 printf '[Service]\nEnvironment=DOMAIN=%s\n' "$domain" > /etc/systemd/system/caddy.service.d/domain.conf
 systemctl daemon-reload
+
+# The published wallet. It may send finished cards home and nothing else, and it is in the README for everyone, so it
+# is no secret. The wallet that the node made for itself is kept next to it.
+home=/var/lib/somebody
+if [ ! -f $home/published-wallet ]; then
+  systemctl stop parano1d || true
+  [ -f $home/node/wallet.key ] && cp -p $home/node/wallet.key $home/node/wallet.key.own
+  printf %s 'somebody: sends cards home only.' | od -An -tx1 | tr -d ' \n' |
+    runuser -u somebody -- /opt/parano1d/parano1d --config /etc/somebody/node.toml --data-dir $home/node --import-wallet-secret
+  touch $home/published-wallet
+fi
 systemctl enable --now parano1d
 systemctl is-active --quiet somebody-ballot && systemctl restart somebody-ballot || { systemctl enable somebody; systemctl restart somebody; }
 systemctl enable somebody-try@1 somebody-try@2 somebody-try@3
