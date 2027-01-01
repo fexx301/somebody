@@ -27,6 +27,8 @@ Built for the BEYONDQUANTUM hackathon, January 1-14, 2027. Work in progress. **T
 
 <br clear="right">
 
+**Under the hood:** a zero-knowledge proof of our own, in Rust. It is a [Ligero](https://eprint.iacr.org/2022/1608) proof, made of hashes only and without a trusted setup, and it carries Parano1d's Poseidon2b, its contract addresses and its State tree inside. WebAssembly runs it in the browser: a vote takes 0.7 seconds on a laptop, and an iPhone checks twelve of them in 3.7. It is written for Parano1d alone. [Docs](docs/PROOF.md) · [Code](proof/src) · [Tests](proof/src/tests.rs)
+
 ## Who can see what
 
 | | Everyone | Our server | You |
