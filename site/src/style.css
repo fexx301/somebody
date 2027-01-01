@@ -275,21 +275,22 @@ ol {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(220px, 1fr) auto auto;
+  grid-template-rows: minmax(min-content, 1fr) auto auto;
   min-height: min(100svh, 1100px, 92vw + 120px);
-  padding: 96px var(--edge) clamp(28px, 4.5vh, 56px);
+  /* everything here also shrinks with the height, so that it fits on one screen */
+  padding: clamp(68px, 10.5svh, 96px) var(--edge) clamp(20px, 3.8svh, 56px);
   overflow: clip;
   background: linear-gradient(#131315, var(--room) 46%);
 }
 
 .doors {
-  --w: clamp(62px, 5vw + 44px, 128px);
+  --w: min(clamp(62px, 5vw + 44px, 128px), 12.6svh);
   display: flex;
   justify-content: center;
   align-items: end;
   gap: calc(var(--w) * 0.5);
   margin-inline: calc(var(--edge) * -3);
-  padding-bottom: 7%;
+  padding-bottom: min(7vw, 7.5svh);
 }
 
 .door {
@@ -426,7 +427,7 @@ ol {
 h1 {
   position: relative;
   padding-bottom: 0.08em;
-  font-size: min(10.65vw, 12.2rem);
+  font-size: min(10.65vw, 12.2rem, 17svh);
   letter-spacing: -0.06em;
   line-height: 0.88;
   color: transparent;
@@ -457,7 +458,7 @@ h1.lit {
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   gap: 24px 48px;
   align-items: end;
-  margin-top: clamp(20px, 3.4vh, 40px);
+  margin-top: clamp(14px, 3svh, 40px);
 }
 
 .invite > p {
@@ -1345,17 +1346,20 @@ body > footer .logo {
   }
 
   .hall {
-    grid-template-rows: minmax(210px, 1fr) auto auto;
-    padding-top: 92px;
+    padding-top: clamp(64px, 11svh, 92px);
   }
 
   .doors {
-    --w: 21vw;
+    --w: min(21vw, 9.7svh);
   }
 
   h1 {
-    font-size: 16.2vw;
+    font-size: min(16.2vw, 8.6svh);
     line-height: 0.9;
+  }
+
+  .invite {
+    gap: clamp(12px, 2.8svh, 24px);
   }
 
   .stage {

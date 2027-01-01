@@ -43,6 +43,13 @@ try {
     return [...range.getClientRects()].every((r) => r.left >= 0 && r.right <= innerWidth);
   });
   expect("the headline fits", await fits("#title"));
+  for (const [w, h] of [[1190, 678], [1440, 700], [1280, 600], [1680, 860], [1024, 768], [390, 750], [390, 660]]) {
+    await page.setViewport({ width: w, height: h });
+    await pause(60);
+    const last = await page.$$eval(h < 700 && w < 640 ? "#way-in" : ".invite p, .invite a", (all) => Math.max(...all.map((e) => e.getBoundingClientRect().bottom)));
+    expect(`the front door fits on a ${w} by ${h} screen`, last <= h);
+  }
+  await page.setViewport({ width: Number(width), height: Number(height) });
   expect("no sideways scrolling", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   // the bar at the top stays, and shows where we are
