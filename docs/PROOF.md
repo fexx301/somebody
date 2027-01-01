@@ -32,7 +32,7 @@ It is [Ligero](https://eprint.iacr.org/2022/1608), made non-interactive with BLA
 4. Three random questions, drawn from the statement and the commitment, each cover all rows at once: are the rows polynomials, do the linear rules hold, is every multiplication right? Random masks hide the answers.
 5. 160 random columns are opened, and the three answers are checked there.
 
-A ballot is 339 KB. On an M4 Pro it takes 0.17 s to make and 0.11 s to check; in Chrome on the same computer, 0.67 s and 0.51 s. Phones have not been timed.
+A ballot is 339 KB. On an M4 Pro it takes 0.17 s to make and 0.11 s to check; in Chrome on the same computer, 0.67 s and 0.51 s. An iPhone 14 Pro Max checked the twelve ballots of the practice vote in 3.7 s.
 
 ## Why a false ballot fails
 

@@ -32,7 +32,9 @@ cargo build --release
 ./target/release/somebody rehearse --site site/dist
 ```
 
-Open the address it prints. That is a whole live ballot with pretend coins: take a card, pay it, vote, and watch the box open about four minutes later. Eleven pretend voters keep you company. Two more checks walk through the site in real Chrome: `node check.mjs` and `node check-live.mjs`, both in `site/`.
+Open the address it prints. That is a whole live ballot with pretend coins: take a card, pay it, vote, and watch the box open about four minutes later. Eleven pretend voters keep you company. Three more checks walk through the site in real Chrome: `node check.mjs`, `node check-live.mjs` and `node check-try.mjs`, all in `site/`.
+
+On our own site you can do the same without installing anything: "Try all of it with pretend coins".
 
 ## How a ballot runs
 

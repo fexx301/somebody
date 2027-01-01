@@ -1,0 +1,23 @@
+# One hall where anyone can try everything with pretend coins. It waits for a visitor, runs its ballot, ends a few
+# minutes later, and is started again for the next one. Real ballots always come first.
+[Unit]
+Description=Somebody, rehearsal hall %i
+After=network.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/local/bin/somebody rehearse --wait --site /opt/somebody/site --listen 127.0.0.1:809%i
+Restart=always
+RestartSec=1
+Nice=15
+CPUWeight=10
+CPUQuota=60%
+MemoryMax=300M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

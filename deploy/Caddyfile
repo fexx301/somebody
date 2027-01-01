@@ -21,5 +21,17 @@
 	}
 	# their names change with their contents
 	header /assets/* Cache-Control "public, max-age=31536000, immutable"
-	reverse_proxy 127.0.0.1:8080
+	# halls with pretend coins, each under a path of its own
+	handle_path /try/1/* {
+		reverse_proxy 127.0.0.1:8091
+	}
+	handle_path /try/2/* {
+		reverse_proxy 127.0.0.1:8092
+	}
+	handle_path /try/3/* {
+		reverse_proxy 127.0.0.1:8093
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8080
+	}
 }
