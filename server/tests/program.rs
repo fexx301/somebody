@@ -24,12 +24,12 @@ impl Drop for Program {
 const PROGRAM: &str = env!("CARGO_BIN_EXE_somebody");
 
 impl Program {
-    fn start() -> Self {
+    fn start(command: &str) -> Self {
         let site = std::env::temp_dir().join(format!("somebody-site-{}", std::process::id()));
         std::fs::create_dir_all(&site).unwrap();
         std::fs::write(site.join("index.html"), "<title>Somebody</title>").unwrap();
         let mut child = Command::new(PROGRAM)
-            .args(["rehearse", "--listen", "127.0.0.1:0", "--seconds-per-block", "0.1", "--voters", "0", "--site"])
+            .args([command, "--listen", "127.0.0.1:0", "--seconds-per-block", "0.1", "--voters", "0", "--site"])
             .arg(&site)
             .stdout(Stdio::piped())
             .spawn()
@@ -100,8 +100,17 @@ fn liar(status: Value, results: Value, ballots: HashMap<String, Vec<u8>>, block:
 }
 
 #[test]
+fn the_site_without_a_ballot() {
+    let program = Program::start("site");
+    let (code, page, policy) = program.ask("/", None, false);
+    assert!(code == 200 && page.starts_with(b"<title>") && policy.contains("default-src 'none'"));
+    let (code, why, _) = program.ask("/api/ballot", None, false);
+    assert!(code == 404 && String::from_utf8_lossy(&why).contains("no ballot right now"));
+}
+
+#[test]
 fn a_ballot_over_http() {
-    let program = Program::start();
+    let program = Program::start("rehearse");
     let (code, page, policy) = program.ask("/", None, false);
     assert!(code == 200 && page.starts_with(b"<title>") && policy.contains("default-src 'none'"));
 

@@ -1,0 +1,25 @@
+[Unit]
+Description=Parano1d's own node. It doesn't mine, and only this machine can talk to it.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=somebody
+ExecStart=/opt/parano1d/parano1d --mode node --config /etc/somebody/node.toml --data-dir /var/lib/somebody/node --p2p-listen 127.0.0.1:9600 --rpc-listen 127.0.0.1:9601
+KillSignal=SIGINT
+TimeoutStopSec=60
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/somebody
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

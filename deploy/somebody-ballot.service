@@ -1,0 +1,21 @@
+# Runs the ballot whose paper is in /var/lib/somebody/paper.json. Starting this lets it send cards home after the end.
+[Unit]
+Description=Somebody, with a ballot
+Requires=parano1d.service
+After=parano1d.service
+Conflicts=somebody.service
+
+[Service]
+User=somebody
+ExecStart=/usr/local/bin/somebody serve --paper /var/lib/somebody/paper.json --folder /var/lib/somebody/ballot --site /opt/somebody/site --node http://127.0.0.1:9601 --node-data /var/lib/somebody/node --listen 127.0.0.1:8080 --send-home
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/somebody
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

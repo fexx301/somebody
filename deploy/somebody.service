@@ -1,0 +1,18 @@
+# Serves the site. While there is a ballot, `somebody-ballot` runs in its place.
+[Unit]
+Description=Somebody, the site without a ballot
+After=network.target
+Conflicts=somebody-ballot.service
+
+[Service]
+User=somebody
+ExecStart=/usr/local/bin/somebody site --site /opt/somebody/site --listen 127.0.0.1:8080
+Restart=always
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

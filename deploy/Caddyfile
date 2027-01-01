@@ -1,0 +1,13 @@
+# HTTPS for the site. Visitors are never written down: Caddy keeps no access log unless told to, and its error
+# messages would name a visitor's address, so they are switched off.
+{
+	log default {
+		level ERROR
+		exclude http.log.error http.log.access http.handlers.reverse_proxy
+	}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}

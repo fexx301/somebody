@@ -79,6 +79,12 @@ pub fn router(app: Arc<App>, site: &std::path::Path) -> Router {
         .layer(middleware::from_fn(careful))
 }
 
+/// The site by itself, for when there is no ballot.
+pub fn site(site: &std::path::Path) -> Router {
+    let none = || async { not_yet("There is no ballot right now.") };
+    Router::new().route("/api/{*rest}", get(none)).fallback_service(ServeDir::new(site)).layer(middleware::from_fn(careful))
+}
+
 /// Says no in words, as `{"problem": "..."}`.
 impl IntoResponse for Problem {
     fn into_response(self) -> Response {

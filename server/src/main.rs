@@ -7,7 +7,7 @@ use somebody::{
     paper::{Paper, Question, Text},
     pretend::Pretend,
     problem,
-    web::{router, App},
+    web::{self, App},
     Problem, Result,
 };
 use somebody_proof::{state::Cards, Ballot, Card, Choice};
@@ -19,6 +19,9 @@ somebody: a secret ballot for NOID holders
   somebody serve --paper FILE --folder DIR --node URL --node-data DIR [--site DIR] [--listen ADDRESS] [--send-home]
       Runs a ballot next to a Parano1d node on this computer. With --send-home it also returns every card after
       the end, and the node's wallet must hold the published key.
+
+  somebody site [--site DIR] [--listen ADDRESS]
+      Serves the site without a ballot: the front page and the practice vote.
 
   somebody rehearse [--site DIR] [--listen ADDRESS] [--seconds-per-block N] [--voters N]
       The same, on a pretend chain with pretend coins and 11 pretend voters.
@@ -56,6 +59,7 @@ fn main() -> ExitCode {
             let book = open(paper, node, need("--folder")?.into())?;
             serve(book, None, &option, args.iter().any(|a| a == "--send-home"))
         })(),
+        Some("site") => listen(&option, |site| web::site(&site)),
         Some("rehearse") => rehearse(&option),
         Some("paper") => first().and_then(|f| {
             let paper = Paper::read(&std::fs::read_to_string(f)?)?;
@@ -102,14 +106,21 @@ fn serve(book: Arc<Book>, pretend: Option<Arc<Pretend>>, option: &dyn Fn(&str) -
             std::thread::sleep(pause);
         }
     });
+    listen(option, |site| {
+        let app = Arc::new(App::new(book, pretend));
+        tokio::spawn(app.clone().forget());
+        web::router(app, &site)
+    })
+}
+
+/// Answers visitors until it is told to stop.
+fn listen(option: &dyn Fn(&str) -> Option<String>, app: impl FnOnce(PathBuf) -> axum::Router) -> Result<()> {
     let site = PathBuf::from(option("--site").unwrap_or("site/dist".into()));
     let listen: SocketAddr = option("--listen").unwrap_or("127.0.0.1:8080".into()).parse()?;
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = tokio::net::TcpListener::bind(listen).await?;
         println!("http://{}", listener.local_addr()?);
-        let app = Arc::new(App::new(book, pretend));
-        tokio::spawn(app.clone().forget());
-        let app = router(app, &site);
+        let app = app(site);
         let stop = async { _ = tokio::signal::ctrl_c().await };
         axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(stop).await?;
         Ok(())
@@ -178,12 +189,12 @@ fn company(book: &Book, chain: &Pretend, voters: u8, pace: Duration) -> Result<(
 }
 
 /// Follows no redirects, so that a site can't send us somewhere else, and waits a minute at most.
-fn web() -> ureq::Agent {
+fn agent() -> ureq::Agent {
     ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(Duration::from_secs(60))).build().into()
 }
 
 fn get(url: &str, most: u64) -> Result<Vec<u8>> {
-    let mut reply = web().get(url).call().map_err(|e| Problem(format!("{url}: {e}")))?;
+    let mut reply = agent().get(url).call().map_err(|e| Problem(format!("{url}: {e}")))?;
     Ok(reply.body_mut().with_config().limit(most).read_to_vec()?)
 }
 
