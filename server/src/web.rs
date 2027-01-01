@@ -199,7 +199,7 @@ struct Pay {
 /// Rehearsals only: pays a card with pretend coins.
 async fn pretend(State(app): State<Arc<App>>, Json(pay): Json<Pay>) -> Result<Response, Problem> {
     let Some(chain) = &app.pretend else { return Ok(not_yet("This is a real ballot.")) };
-    chain.pay(address::read(&pay.address)?, pay.micronoid.min(1_000_000_000));
+    chain.visit(address::read(&pay.address)?, pay.micronoid.min(1_000_000_000));
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

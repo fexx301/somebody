@@ -23,8 +23,10 @@ somebody: a secret ballot for NOID holders
   somebody site [--site DIR] [--listen ADDRESS]
       Serves the site without a ballot: the front page and the practice vote.
 
-  somebody rehearse [--site DIR] [--listen ADDRESS] [--seconds-per-block N] [--voters N]
-      The same, on a pretend chain with pretend coins and 11 pretend voters.
+  somebody rehearse [--site DIR] [--listen ADDRESS] [--seconds-per-block N] [--voters N] [--wait]
+      The same, on a pretend chain with pretend coins and 11 pretend voters. With --wait the doors stay open until
+      a visitor has paid. Then the ballot runs its course, and the program ends a few minutes later, ready to be
+      started again for the next one.
 
   somebody paper FILE
       Checks a ballot paper and prints its hash.
@@ -60,7 +62,7 @@ fn main() -> ExitCode {
             serve(book, None, &option, args.iter().any(|a| a == "--send-home"))
         })(),
         Some("site") => listen(&option, |site| web::site(&site)),
-        Some("rehearse") => rehearse(&option),
+        Some("rehearse") => rehearse(&option, args.iter().any(|a| a == "--wait")),
         Some("paper") => first().and_then(|f| {
             let paper = Paper::read(&std::fs::read_to_string(f)?)?;
             println!("{}\n{}", paper.text.title, hex::encode(paper.terms.hash));
@@ -127,36 +129,58 @@ fn listen(option: &dyn Fn(&str) -> Option<String>, app: impl FnOnce(PathBuf) -> 
     })
 }
 
-fn rehearse(option: &dyn Fn(&str) -> Option<String>) -> Result<()> {
-    let pace: f64 = option("--seconds-per-block").unwrap_or("2".into()).parse()?;
+fn rehearse(option: &dyn Fn(&str) -> Option<String>, wait: bool) -> Result<()> {
+    let pace: f64 = option("--seconds-per-block").unwrap_or(if wait { "1" } else { "2" }.into()).parse()?;
     let voters: u8 = option("--voters").unwrap_or("11".into()).parse()?;
-    let start = 500_000;
+    // a different paper each time, so that a visitor's browser doesn't take this ballot for the one before
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let start = if wait { 1_000_000 + seconds % 1_000_000_000 } else { 500_000 };
+    let (ask, answers): (&str, &[&str]) = if wait {
+        ("Who ate the last biscuit?", &["Me", "Not me", "I saw nothing"])
+    } else {
+        let answers = &["A phone wallet", "Easier ways to get NOID", "Better guides for builders", "More ways to use contracts"];
+        ("What should Parano1d build next?", answers)
+    };
     let text = Text {
         somebody: 1,
         pretend: true,
         title: "Rehearsal".into(),
-        questions: vec![Question {
-            ask: "What should Parano1d build next?".into(),
-            answers: ["A phone wallet", "Easier ways to get NOID", "Better guides for builders", "More ways to use contracts"]
-                .map(String::from)
-                .into(),
-        }],
+        questions: vec![Question { ask: ask.into(), answers: answers.iter().map(|a| a.to_string()).collect() }],
         micronoid_per_ballot: 10_000_000,
         crowd: 10,
         opens: start + 40,
-        closes: start + 120,
-        ends: start + 130,
+        closes: start + if wait { 150 } else { 120 },
+        ends: start + if wait { 155 } else { 130 },
     };
-    let chain = Arc::new(Pretend::new(start));
-    let miner = chain.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs_f64(pace));
-        miner.mine(1);
-    });
+    let chain = Arc::new(Pretend::new(start, pace));
     let folder = std::env::temp_dir().join(format!("somebody-rehearsal-{}", std::process::id()));
+    let (miner, rubbish, block) = (chain.clone(), folder.clone(), Duration::from_secs_f64(pace));
+    std::thread::spawn(move || {
+        if wait {
+            // quickly, until the pretend voters are in; then nothing happens until somebody comes
+            for _ in 0..2 * voters as u32 + 4 {
+                std::thread::sleep(block / 5);
+                miner.mine(1);
+            }
+            while !miner.visited() {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            // until the coins are home, and five minutes more to look at the count
+            for _ in 0..150 + (300.0 / pace) as u32 {
+                miner.mine(1);
+                std::thread::sleep(block);
+            }
+            let _ = std::fs::remove_dir_all(rubbish);
+            std::process::exit(0);
+        }
+        loop {
+            std::thread::sleep(block);
+            miner.mine(1);
+        }
+    });
     let book = open(Paper::read(&serde_json::to_string(&text)?)?, chain.clone(), folder)?;
     let (hall, coins) = (book.clone(), chain.clone());
-    std::thread::spawn(move || company(&hall, &coins, voters, Duration::from_secs_f64(pace)));
+    std::thread::spawn(move || company(&hall, &coins, voters, if wait { block / 5 } else { block }));
     serve(book, Some(chain), option, true)
 }
 

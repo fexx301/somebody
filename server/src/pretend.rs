@@ -21,6 +21,12 @@ struct World {
     made: u64,
     /// Payments and returns waiting for the next block.
     pending: Vec<Change>,
+    /// When the first block was made, and how many seconds lie between two. Kept on paper, so that a chain that
+    /// waits for its visitors still has sensible times.
+    began: f64,
+    pace: f64,
+    /// Somebody from outside has paid.
+    visited: bool,
 }
 
 enum Change {
@@ -32,8 +38,17 @@ const RETURN_FEE: u64 = 5_800;
 
 impl Pretend {
     /// Starts at this block, with some other people's coins already about.
-    pub fn new(height: u64) -> Self {
-        let mut world = World { coins: BTreeMap::new(), blocks: vec![], first: height, made: 1_000_000, pending: vec![] };
+    pub fn new(height: u64, pace: f64) -> Self {
+        let mut world = World {
+            coins: BTreeMap::new(),
+            blocks: vec![],
+            first: height,
+            made: 1_000_000,
+            pending: vec![],
+            began: now(),
+            pace,
+            visited: false,
+        };
         for i in 0..60u64 {
             world.add(*blake3::hash(&i.to_le_bytes()).as_bytes(), 1_000_000 * (i + 1));
         }
@@ -43,6 +58,16 @@ impl Pretend {
 
     pub fn pay(&self, to: [u8; 32], amount: u64) {
         self.0.lock().unwrap().pending.push(Change::Pay { to, amount });
+    }
+
+    /// A payment from a visitor.
+    pub fn visit(&self, to: [u8; 32], amount: u64) {
+        self.pay(to, amount);
+        self.0.lock().unwrap().visited = true;
+    }
+
+    pub fn visited(&self) -> bool {
+        self.0.lock().unwrap().visited
     }
 
     /// Adds blocks. Anything pending goes into the first of them.
@@ -102,7 +127,8 @@ impl World {
         let root = tree(&self.coins, &[]).0;
         let last = self.blocks.last().map_or([0; 32], |b| b.0);
         let hash = *blake3::hash(&[&last[..], &root, &self.tip().to_le_bytes()].concat()).as_bytes();
-        self.blocks.push((hash, root, now(), self.coins.clone()));
+        let time = self.began + self.blocks.len() as f64 * self.pace;
+        self.blocks.push((hash, root, time, self.coins.clone()));
     }
 
     fn tip(&self) -> u64 {

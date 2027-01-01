@@ -47,7 +47,7 @@ impl Hall {
             ends: 1_070,
         };
         change(&mut text);
-        let chain = Arc::new(Pretend::new(1_000));
+        let chain = Arc::new(Pretend::new(1_000, 30.0));
         let paper = Paper::read(&serde_json::to_string(&text).unwrap()).unwrap();
         let book = Book::open(paper, chain.clone(), &folder.join("ballot.sqlite")).unwrap();
         book.look().unwrap();
