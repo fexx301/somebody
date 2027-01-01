@@ -4,7 +4,7 @@
 // the public half of its seat, and later receives ballots that name no card. After a card is made, nothing we
 // ask the server says which card is ours.
 import { bar } from "./bar";
-import { $, make, wait } from "./dom";
+import { $, calm, make, wait } from "./dom";
 import { crowd } from "./doors";
 import { enter } from "./enter";
 import { mark } from "./mark";
@@ -34,7 +34,7 @@ const FINAL = 18;
 const NOBODY = "o187v40cg2euxdttwn58eladux72x7sqd9gca6zeet9q2kktxkk3dqw794rc";
 /** Ballot numbers have 32 bits. */
 const LAST_NUMBER = 2 ** 32 - 1;
-const [stage, beside] = [$("#stage"), $("#beside")];
+const [stage, beside, more] = [$("#stage"), $("#beside"), $("#more")];
 let status: server.Status;
 let paper: server.PaperText;
 let workers: ReturnType<typeof pool>;
@@ -56,16 +56,19 @@ const save = () => localStorage.setItem(KEY(), JSON.stringify(me));
 const noid = (micronoid: number) => `${micronoid / 1e6} NOID`;
 const random = (powerOfTwo: number) => crypto.getRandomValues(new Uint32Array(1))[0] % powerOfTwo;
 
-/** When a block is due. Blocks are not clocks, so every time is "about". */
+const APART = "Don’t trust our server? Save your card, close this page, and vote on another device and network.";
+
+/** When a block is due. Blocks are not clocks, so every time is "about", and a pretend chain waits for its visitors. */
 const due = (height: number) => new Date((status.time + (height - status.tip) * status.seconds_per_block) * 1000);
 function when(height: number) {
+  if (paper.pretend) return "soon";
   const minutes = Math.round((due(height).getTime() - Date.now()) / 60000);
   if (minutes < 2) return "in a minute or two";
   if (minutes < 100) return `in about ${minutes} minutes`;
   return `about ${due(height).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
 }
 /** The same moment, as the end of "you can do this...". */
-const until = (height: number) => when(height).replace(/^in (about|a)/, "for $1").replace(/^about/, "until about");
+const until = (height: number) => (paper.pretend ? "now" : when(height)).replace(/^in (about|a)/, "for $1").replace(/^about/, "until about");
 
 function button(text: string, press: () => void, kind = "button") {
   const b = make<HTMLButtonElement>(`<button class="${kind}" type="button"></button>`);
@@ -88,13 +91,17 @@ function note(text: string) {
   return p;
 }
 
-function say(title: string, text: string, ...more: Element[]) {
-  const heading = make(`<h2 tabindex="-1"></h2>`);
-  heading.textContent = title;
-  const body = make(`<p></p>`);
-  body.textContent = text;
-  beside.replaceChildren(heading, body, ...more);
+/** What this step is about, and the rest. The paper stands between the two on a phone, and beside them elsewhere. */
+function say(title: string, text: string, ...rest: Element[]) {
+  // the same words stay where they are, so that they don't arrive again
+  if (!beside.childElementCount || $("h2", beside).textContent !== title) beside.replaceChildren(make(`<h2 tabindex="-1"></h2>`), make(`<p></p>`));
+  $("h2", beside).textContent = title;
+  $("p", beside).textContent = text;
+  more.replaceChildren(...rest);
 }
+
+/** On a phone a step is longer than the screen, so each one starts at its top. */
+const toTop = () => innerWidth <= 900 && scrollTo({ top: 0, behavior: calm.matches ? "instant" : "smooth" });
 
 /** Short lines of what and when. The one that matters now is lit. */
 function lines(rows: [what: string, text: string, now: boolean][]) {
@@ -114,7 +121,7 @@ function times() {
   const [early, over] = [status.tip < paper.opens, status.tip > paper.closes];
   return lines([
     ["Take a card", early ? until(paper.opens) : "over", early],
-    ["Vote", over ? "over" : until(paper.closes), !early && !over],
+    ["Vote", over ? "over" : early && paper.pretend ? when(paper.closes) : until(paper.closes), !early && !over],
     ["Coins home", when(paper.ends), over],
   ]);
 }
@@ -122,7 +129,7 @@ function times() {
 /** Where our own card and vote are. A chosen answer must never look like a vote that is in the box. */
 function progress() {
   const [inBox, over] = [Object.keys(me!.votes).length > 0 && !me!.choice, status.tip > paper.closes];
-  const opens = status.tip < paper.opens + FINAL ? `not yet, ${when(paper.opens + FINAL)}` : "not yet";
+  const opens = status.tip < paper.opens + FINAL && !paper.pretend ? `not yet, ${when(paper.opens + FINAL)}` : "not yet";
   return lines([
     ["Card paid", noid(block?.amount || paid?.micronoid || 0), false],
     ["Your answer", inBox ? "posted" : me!.choice ? "only in this browser" : "not chosen yet", !inBox && !me!.choice && !over],
@@ -207,7 +214,7 @@ async function prepare() {
 
 function render() {
   const now = step();
-  const moves = { pay: "", wait: `${status.tip} ${doubt}`, closed: cards.filter((c) => c.home_again).length };
+  const moves = { pay: "", wait: `${status.tip} ${doubt}`, voted: status.ballots, closed: cards.filter((c) => c.home_again).length };
   const minute = Math.floor(Date.now() / 60000);
   const key = [now, minute, now in moves ? moves[now as keyof typeof moves] : status.cards].join();
   if (key === shown || busy) return;
@@ -216,6 +223,8 @@ function render() {
   const screens: Record<Step, (same: boolean) => void> = { take, shut, pay, small, wait: waiting, out, vote, voted, trouble: failed, closed };
   screens[now](same);
   if (same) return;
+  toTop();
+  more.animate({ opacity: [0, 1] }, calm.matches ? 0 : 500);
   // Read out a new step, and not every passing minute. The title is for a tab left open in the background.
   $("#said").textContent = $("h2", beside).textContent;
   const titles: Partial<Record<Step, string>> = { wait: me?.choice ? "Not in yet" : "Choose now", vote: "Time to vote", voted: "Voted", trouble: "Vote not in yet", closed: "The box is open" };
@@ -228,7 +237,7 @@ function take(same: boolean) {
   const crowd = ["No cards are in yet. Yours would be the first.", "One card is in so far."][status.cards] ?? `${status.cards} cards are in so far.`;
   say(
     paper.questions.length === 1 ? paper.questions[0].ask : paper.title,
-    `Lock ${noid(paper.micronoid_per_ballot)} in a card, vote in secret, and get it back.`,
+    `Lock ${noid(paper.micronoid_per_ballot)} in a card, vote in secret, and get it back ${when(paper.ends)}.`,
     times(),
     note(crowd),
     row(quiet("I already have a card", loadCard)),
@@ -324,18 +333,23 @@ function shut() {
 
 function pay(same: boolean) {
   if (same) return;
-  const copy = button("Copy the address", async () => {
+  const copy = (paper.pretend ? second : button)("Copy the address", async () => {
     await navigator.clipboard.writeText(me!.address);
     copy.textContent = "Copied";
     setTimeout(() => (copy.textContent = "Copy the address"), 1600);
   });
-  const pretend = second("Pay with pretend coins", () => server.pretendToPay(me!.address, paper.micronoid_per_ballot));
+  const pretend = button("Pay with pretend coins", () => {
+    pretend.disabled = true;
+    server.pretendToPay(me!.address, paper.micronoid_per_ballot).catch(() => (pretend.disabled = false));
+  });
   say(
     `Send ${noid(paper.micronoid_per_ballot)} to your card.`,
-    `From any wallet, as a normal payment. This page notices when it arrives, usually within a minute or two. The doors close ${when(paper.opens)}.`,
-    row(copy, second("Save my card", saveCard)),
+    paper.pretend
+      ? "In a real vote, you’d send this from your own wallet. Here, a button does it."
+      : `From any wallet, as a normal payment. This page notices when it arrives, usually within a minute or two. The doors close ${when(paper.opens)}.`,
     ...(paper.pretend ? [row(pretend)] : []),
-    note("Save your card first, and keep the file private: whoever has it can vote with your card, and see how it voted. It can’t move your coins. This browser keeps a copy too."),
+    row(copy, second("Save my card", saveCard)),
+    note("Save your card first, and keep the file private. Whoever has it can see your vote and change it, but can’t move your coins."),
     row(quiet("Check it in the official wallet", saveSlip)),
     note("That downloads a return slip. In the Parano1d wallet, choose Contracts, then Open file, and see for yourself where the coins can go."),
   );
@@ -387,13 +401,17 @@ function waiting(same: boolean) {
       "You’re in. Now choose.",
       doubt || "Mark your answer now, and this page posts it by itself once the doors have closed. You can change it until the vote ends.",
       progress(),
-      note("Want to hide it from us too? Then don’t choose here. Save your card, close this page, and open the card on another connection, like your phone’s."),
+      note(APART),
       row(second("Save my card", saveCard)),
     );
     if (same) return;
-    const keep = (_: HTMLFormElement, answers: number[]) => {
+    const keep = async (form: HTMLFormElement, answers: number[]) => {
       me!.choice = answers;
       save();
+      busy = true;
+      toTop();
+      await fold(form, stage);
+      busy = false;
       again();
     };
     ballot("It stays in this browser until then.", keep, "Fold it up");
@@ -409,7 +427,7 @@ function waiting(same: boolean) {
     row(button("Remind me", () => remind(paper.opens + FINAL + 2, "Open this page to send your vote")), second("Save my card", saveCard)),
     row(quiet("Change my answer", () => (delete me!.choice, save(), again()))),
   );
-  const everyone = make(`<div class="everyone"><p></p></div>`);
+  const everyone = make(`<div class="everyone ${same ? "" : "new"}"><p></p></div>`);
   const doors = crowd(Math.min(status.cards, 60));
   doors.classList.add("big");
   everyone.prepend(doors);
@@ -426,11 +444,11 @@ function vote(same: boolean) {
     changing ? "Changed your mind?" : chosen && few ? "Post it anyway?" : "Say what you really think.",
     which + (few && crowd > 1 ? " That’s a small crowd: if everyone agrees, everyone knows." : ""),
     ...(votes > 1 ? [note(`Your card holds ${noid(block!.amount)}, so your answer counts ${votes} times.`)] : []),
-    note("You don’t have to trust us either. If you took your card on this connection, save it and vote on another, like your phone’s. Then not even we could match the two."),
+    note(APART),
     row(quiet("Save my card", saveCard)),
   );
   if (same) return;
-  const form = ballot(`You can change your vote ${until(paper.closes)}.`, post);
+  const form = ballot(`You can change your vote ${paper.pretend ? "until the box is opened" : until(paper.closes)}.`, post);
   if (chosen && !few) post(form, chosen);
 }
 
@@ -453,6 +471,7 @@ async function post(form: HTMLFormElement, answers: number[], done = new Set<str
   const making = todo.map(make);
   making.forEach((m) => m.catch(() => {}));
   say("Folding it up.", "Your browser is proving that one of these cards is yours, without saying which.");
+  toTop();
   const big = bigDoor();
   try {
     await fold(form, stage, big);
@@ -487,7 +506,6 @@ async function post(form: HTMLFormElement, answers: number[], done = new Set<str
   busy = false;
   render();
   $("h2", beside).focus({ preventScroll: true });
-  if (innerWidth <= 900) $("#booth").scrollIntoView();
 }
 
 function failed(same: boolean) {
@@ -505,10 +523,13 @@ function retry() {
 
 function voted(same: boolean) {
   const marks = Object.keys(me!.votes);
+  const { crowd: all, allVotes } = block!;
+  const from = all === 1 ? "Yours is the only card, so this vote is no secret." : `It came from one of ${all} cards, and nobody can tell which.`;
+  const most = allVotes * paper.questions.length;
   say(
     "Somebody voted.",
-    `It’s in the box, and it was one of ${block!.crowd} cards.`,
-    crowd(Math.min(block!.crowd, 60)),
+    most > marks.length ? `${from} ${status.ballots} of ${most} votes are in so far.` : from,
+    crowd(Math.min(all, 60)),
     progress(),
     row(button("Remind me", () => remind(paper.closes + 1, "The ballot box is open")), second("Change my vote", () => ((changing = true), again()))),
   );

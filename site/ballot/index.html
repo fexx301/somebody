@@ -6,7 +6,12 @@
     <title>Vote: Somebody</title>
     <meta name="description" content="Lock coins, vote, and get them back. Anyone can check the count, and the votes don’t show whose they are." />
     <meta name="theme-color" content="#0e0e10" />
+    <meta property="og:title" content="Somebody voted. Nobody knows who." />
+    <meta property="og:description" content="A secret ballot for people who hold NOID. Lock coins, vote, and get them back. Anyone can check the count." />
+    <meta property="og:image" content="https://somebodyvoted.duckdns.org/card.png" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon.png" />
     <link rel="stylesheet" href="/src/style.css" />
     <script src="/enter.js"></script>
   </head>
@@ -30,12 +35,13 @@
       </nav>
     </header>
 
-    <p class="pretend" id="pretend" hidden><strong>Rehearsal.</strong> These coins are pretend, and nothing here is checked against the real chain.</p>
+    <p class="pretend" id="pretend" hidden><strong>Rehearsal.</strong> Pretend coins on a pretend chain.</p>
     <main>
       <section class="booth live" id="booth" aria-label="The ballot">
         <div class="beside" id="beside"></div>
         <p class="unseen" id="said" role="status"></p>
         <div class="stage" id="stage"></div>
+        <div class="beside more" id="more"></div>
       </section>
 
       <section class="count" id="count" aria-labelledby="count-title" hidden>

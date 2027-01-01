@@ -40,8 +40,11 @@ async function person(name, url) {
       throw new Error(`${name} waited for “${words}” but saw “${await title()}”`);
     });
   const press = (text) => page.locator(`::-p-xpath(//button[.="${text}"])`).setTimeout(8000).click();
-  const shot = async (what) => shots && (await page.screenshot({ path: `${shots}/live-${width}-${String(n++).padStart(2, "0")}-${what}.png` }));
-  const text = () => page.$eval("#beside", (e) => e.textContent);
+  const shot = async (what) => {
+    expect(`${name}: nothing sticks out at the side of “${what}”`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (shots) await page.screenshot({ path: `${shots}/live-${width}-${String(n++).padStart(2, "0")}-${what}.png` });
+  };
+  const text = () => page.$$eval("#beside, #more", (both) => both.map((e) => e.textContent).join(" "));
   const visit = (path = "/ballot/") => page.goto(url + path, { waitUntil: "networkidle0" });
   const choose = async (answer, button = "Fold and post") => {
     await page.click(`.paper label:nth-of-type(${answer})`);
@@ -119,7 +122,7 @@ try {
   await ada.press("Remind me");
   await pause(600);
   await ada.shot("ready");
-  const where = (p) => p.page.$$eval("#beside .times li", (all) => Object.fromEntries(all.map((l) => [l.children[0].textContent, l.children[1].textContent])));
+  const where = (p) => p.page.$$eval("#more .times li", (all) => Object.fromEntries(all.map((l) => [l.children[0].textContent, l.children[1].textContent])));
   const waiting = await where(ada);
   expect("a waiting vote doesn’t look like one that is in", waiting["Your answer"] === "only in this browser" && waiting["In the box"].startsWith("not yet"));
   await ada.press("Save my card");
@@ -176,7 +179,7 @@ try {
   cy.page.off("request", cut);
   await cy.page.setRequestInterception(false);
   expect("Cy has two votes", Object.values((await cy.mine()).votes).map((v) => v.answer).join() === "2,2");
-  expect("the crowd is the cards that can vote, and not Dee’s", (await ada.text()).includes("it was one of 15 cards."));
+  expect("the crowd is the cards that can vote, and not Dee’s", (await ada.text()).includes("It came from one of 15 cards"));
   const voted = await where(ada);
   expect("a vote that is in says so", voted["Your answer"] === "posted" && voted["In the box"] === "yes");
   await dee.until("Your card can’t vote.");

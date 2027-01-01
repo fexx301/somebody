@@ -36,7 +36,10 @@ async function visitor(name) {
       throw new Error(`${name} waited for “${words}” but saw “${await page.$eval("#beside h2", (e) => e.textContent).catch(() => "nothing")}”`);
     });
   const press = (text) => page.locator(`::-p-xpath(//button[.="${text}"])`).setTimeout(8000).click();
-  const shot = async (what) => shots && (await page.screenshot({ path: `${shots}/try-${width}-${String(n++).padStart(2, "0")}-${what}.png` }));
+  const shot = async (what) => {
+    expect(`${name}: nothing sticks out at the side of “${what}”`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (shots) await page.screenshot({ path: `${shots}/try-${width}-${String(n++).padStart(2, "0")}-${what}.png` });
+  };
   const enter = async () => {
     await page.goto(url, { waitUntil: "networkidle0" });
     await page.waitForFunction(() => !document.documentElement.classList.contains("entering"));
@@ -57,7 +60,7 @@ try {
   const hers = new URL(ada.page.url()).pathname.replace("ballot/", "");
   expect(`Ada is in a hall: ${hers}`, running ? /^\/try\/\d\/$/.test(hers) : hers === "/try/1/");
   expect("and is told that it is a rehearsal", await ada.page.$eval("#pretend", (e) => !e.hidden));
-  const crowd = await ada.page.$eval("#beside .note", (e) => e.textContent);
+  const crowd = await ada.page.$eval("#more .note", (e) => e.textContent);
   expect(`others are in already: ${crowd}`, crowd.startsWith("11 cards"));
   // she takes her time, and the doors wait
   await pause(4000);

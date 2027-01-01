@@ -65,8 +65,11 @@ export const bigDoor = (shut = false) =>
 /** Animations stop when a tab is put in the background. The vote inside must not. */
 const played = (animation: Animation) => Promise.race([animation.finished, wait(2000)]);
 
-/** Folds the sheet in three, squeezes it into a strip of light, and lets the door close around it. */
-export async function fold(form: HTMLFormElement, stage: HTMLElement, big: SVGSVGElement) {
+/**
+ * Folds the sheet in three, squeezes it into a strip of light, and lets the door close around it. Without a door it
+ * only gets as small as one in the crowd, and then nobody can tell where it is.
+ */
+export async function fold(form: HTMLFormElement, stage: HTMLElement, big?: SVGSVGElement) {
   const { width, height } = form.getBoundingClientRect();
   const folding = make(`<div class="fold"></div>`);
   folding.style.width = `${width}px`;
@@ -93,8 +96,8 @@ export async function fold(form: HTMLFormElement, stage: HTMLElement, big: SVGSV
 
   // animations stand still in a tab that nobody is looking at
   if (calm.matches || document.hidden) {
-    stage.replaceChildren(big);
-    big.classList.remove("away");
+    stage.replaceChildren(...(big ? [big] : []));
+    big?.classList.remove("away");
     return;
   }
   const swing = { duration: 620, easing: "cubic-bezier(.7,0,.25,1)", fill: "forwards" } as const;
@@ -104,6 +107,12 @@ export async function fold(form: HTMLFormElement, stage: HTMLElement, big: SVGSV
   const strip = make(`<div class="strip"></div>`);
   strip.style.width = `${width / 3}px`;
   strip.style.height = `${height}px`;
+  if (!big) {
+    stage.replaceChildren(strip);
+    const small = { width: "54px", height: "76px", opacity: 0 };
+    await played(strip.animate([{ width: strip.style.width, height: strip.style.height, opacity: 1 }, small], { ...swing, duration: 480 }));
+    return;
+  }
   stage.replaceChildren(big, strip);
   const size = big.getBoundingClientRect();
   const slit = { width: `${(size.width * 36) / 435}px`, height: `${(size.height * 348) / 614}px` };
