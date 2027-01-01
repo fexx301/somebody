@@ -1,16 +1,44 @@
-<p align="center"><img src="site/public/card.png" width="840" alt="A row of identical doors. Light falls out of one of them. Somebody voted. Nobody knows who."></p>
+<p align="center"><a href="https://somebodyvoted.duckdns.org"><img src="site/public/card.png" width="840" alt="A row of identical doors. Light falls out of one of them. Somebody voted. Nobody knows who. A secret ballot for people who hold NOID."></a></p>
 
-# Somebody
+<p align="center">
+  <a href="https://somebodyvoted.duckdns.org"><strong>Try it in a minute, no wallet needed</strong></a><br>
+  <a href="#who-can-see-what">Who can see what</a> ·
+  <a href="#why-it-only-works-on-parano1d">Why Parano1d</a> ·
+  <a href="#we-attacked-it">We attacked it</a> ·
+  <a href="#for-judges">For judges</a> ·
+  <a href="#run-it-yourself">Run it yourself</a>
+</p>
 
-A secret ballot for people who hold NOID on [Parano1d](https://parano1d.org). Lock coins, vote, and get them back. Anyone can check the count, and nobody can see which vote is yours.
+<img align="right" width="290" src="docs/vote.gif" alt="A phone. Somebody marks an answer, the paper folds and goes through a door, and the page says: Somebody voted. Nobody knows who. Then the browser counts all ten votes.">
 
-**[Try all of it in about a minute](https://somebodyvoted.duckdns.org)**, with pretend coins and without a wallet. [How the proof works](docs/PROOF.md). [Run your own ballot](docs/RUN.md).
+**Six people say they ate the last biscuit. Nobody knows who.**
 
-## Why
+That is the practice ballot on our site. You are one of ten voters, the other nine are ours, and your own browser checks the count.
 
-When people vote with their coins, everyone can see which wallet chose what, and how much it holds. So people copy the big wallets, or stay quiet.
+A real one works the same way, with NOID on [Parano1d](https://parano1d.org). When people vote with their coins, everyone can usually see which wallet chose what, and how much it holds. So people copy the big wallets, or stay quiet. Here your coins show that you may vote, and your vote travels alone.
 
-Here your coins show that you may vote, and your vote travels alone. Nothing joins the two.
+1. **Take a card.** Your browser makes a secret seat and works out an address for it. You send NOID there, as an ordinary payment.
+2. **The doors close** at a block that the ballot paper names. Whoever is in by then can vote, and nobody else.
+3. **Vote.** Your browser proves that one of the cards in that block is yours, and doesn't say which. You can change your vote until the box closes.
+4. **The box opens.** Every ballot is published, and anyone can count them.
+5. **The coins go home,** each to the address inside its card. They can't go anywhere else.
+
+Built for the BEYONDQUANTUM hackathon, January 1-14, 2027. Work in progress. **The first public ballot opens on January 9.**
+
+<br clear="right">
+
+## Who can see what
+
+| | Everyone | Our server | You |
+|---|---|---|---|
+| Which cards are in, what is on them, and where the coins go back to | Yes | Yes | Yes |
+| What a card's owner chose | **No** | Not from the votes. If you take your card and vote over the same connection, it could match the two. It keeps no record, and another connection rules it out | Yes, by a mark that only you know |
+| The count before the box opens | No | Yes, and it shows nobody | No |
+| Your wallet's secret | Never asked for | Never asked for | Yes |
+
+If everybody gives the same answer, everybody knows yours. So the page asks again before it votes in a small crowd.
+
+## Why it only works on Parano1d
 
 ```mermaid
 flowchart LR
@@ -20,18 +48,6 @@ flowchart LR
   V --> B["Ballot box"] --> R["A count that anyone can check"]
 ```
 
-<p align="center"><img src="docs/steps.png" alt="Five phone screens: take a card, choose, the paper folds, Somebody voted, and the count."></p>
-
-1. **Take a card.** Your browser makes a secret seat and works out an address for it. You send NOID there, as an ordinary payment.
-2. **The doors close** at a block that the ballot paper names. Whoever is in by then can vote, and nobody else.
-3. **Vote.** Your browser proves that one of the cards in that block is yours, and doesn't say which. You can change your vote until the box closes.
-4. **The box opens.** Every ballot is published, and anyone can count them.
-5. **The coins go home,** each to the address inside its card. They can't go anywhere else.
-
-Everyone votes from the same block, so a published ballot doesn't even show when it was made.
-
-## Why it only works on Parano1d
-
 | A secret ballot needs | Parano1d gives it | Without that |
 |---|---|---|
 | Coins that stay locked for the vote, and that nobody can take | A card is a contract. It lets its coin go only home, and only after the end | We would have to hold people's coins |
@@ -39,16 +55,39 @@ Everyone votes from the same block, so a published ballot doesn't even show when
 | One list of voters that nobody can bend | Every coin is in one tree, and its root is in each block header | You would have to believe our list |
 | A count that needs no trust | Final block headers that any node or explorer can show | The result would be our word |
 
-The proof speaks Parano1d's own language: the hashes inside it are the chain's, checked against the chain's own code.
+The hashes inside the proof are the chain's own, tested against the chain's code. [How the proof works](docs/PROOF.md).
 
-## See for yourself
+## We attacked it
 
-| You have | Do this |
+On January 1 we went through it as an attacker would. **Eleven of our attacks worked, and all eleven are closed now.** Three of them:
+
+| We tried to | What happened |
 |---|---|
-| A minute | [Try all of it](https://somebodyvoted.duckdns.org): card, payment, vote, count, and your coins back |
-| Two | On the same page, go to "Go on, cheat". A dishonest version of our own code makes six false ballots, and the real count looks at them |
-| Ten | Read [what a published ballot shows](docs/PROOF.md#what-a-published-ballot-shows) and [what we attacked, and what broke](docs/PROOF.md#what-we-attacked-and-what-broke) |
-| Half an hour | Run everything below |
+| Tell whose vote was changed | It worked: ballots were numbered 1, 2, 3. Now each number starts anywhere |
+| Find out which card a visitor holds, by leaving it off the list | It worked: they came back. Now the page refuses to go on |
+| Show voters a crowd that isn't there | It worked: the page believed our server. Now your browser looks up every card itself |
+
+[All of them, and the one that stays open](docs/PROOF.md#what-we-attacked-and-what-broke). **Nobody outside this project has reviewed the proof yet.**
+
+## On the real chain
+
+| When | What | Blocks |
+|---|---|---|
+| December 30 | One card, from payment to return. Our last experiment before the hackathon | |
+| January 1 | A whole ballot with one real card, voted in a browser. Three separate counts agreed, and the coin came home | [446,440](https://api.noidium.com/v1/blocks/446440) to [447,217](https://api.noidium.com/v1/blocks/447217) |
+
+## For judges
+
+| You look for | In short | See it |
+|---|---|---|
+| Functionality | The whole path works, from the card to the coin's return | [Try it](https://somebodyvoted.duckdns.org) · [On the real chain](#on-the-real-chain) |
+| Implementation quality | One set of rules in Rust for the server, the browser and the recount. 40 tests, and three walks through the site in a real browser, attacks included | `./check.sh` · [The rules, each switched off once](proof/src/tests.rs) |
+| Parano1d integration | Four parts of the chain carry it. Take one away, and it breaks | [Why it only works on Parano1d](#why-it-only-works-on-parano1d) |
+| Usefulness | Holders can decide something without being watched or followed | The first public ballot, from January 9 |
+| Originality | Parano1d lets you prove that you may spend. This proves that you hold, without spending and without saying who you are | [What a ballot claims](docs/PROOF.md#what-a-ballot-claims) |
+| User experience | Our first outside visitor got lost after voting. We fixed that within the hour, and the second time they finished alone | [Try it](https://somebodyvoted.duckdns.org), then press "Go on, cheat" |
+
+## Run it yourself
 
 You need Rust, a C compiler and libclang, and Node 22 or later.
 
@@ -68,12 +107,12 @@ Open the address it prints for a whole live ballot of your own. Three more check
 ./target/release/somebody recount "https://the-ballot-site/ballot/#1a2b3c4d5e6f7a8b"
 ```
 
-## What it does not promise
+[Run a ballot of your own, send cards home without us, or take over from a server that is lost](docs/RUN.md).
 
-- Taking part is visible. Your choice is not.
+## Limits
+
 - It counts coins, not people: one vote for each 10 NOID on a card (or whatever the paper says), rounded down, and ten at most. Only the largest payment to a card counts.
-- A small crowd gives less cover, and so does a card much bigger than the rest.
-- Whoever runs the server sees the count early, and sees connections. To be hidden from them too, save your card and vote on another connection.
+- Taking part is visible. A small crowd gives less cover, and so does a card much bigger than the rest.
 - The proof design is new and has had no outside review.
 
 ## What is here
@@ -88,8 +127,4 @@ Open the address it prints for a whole live ballot of your own. Three more check
 | [`deploy/`](deploy) | Turns a fresh Debian machine into a ballot server |
 | [`december/`](december/README.md) | The experiments from before January 1, 2027, kept as they ran. Nothing else depends on them |
 
-Built for the BEYONDQUANTUM hackathon. Everything outside `december/` was written from January 1, 2027.
-
-## License
-
-Apache-2.0
+Everything outside `december/` was written from January 1, 2027. Apache-2.0.
