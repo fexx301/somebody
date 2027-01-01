@@ -45,6 +45,26 @@ try {
   expect("the headline fits", await fits("#title"));
   expect("no sideways scrolling", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+  // the bar at the top stays, and shows where we are
+  const where = () => page.evaluate(() => {
+    const bar = document.querySelector(".bar");
+    const seen = [...bar.querySelectorAll("nav a")].filter((a) => a.offsetParent);
+    return { top: bar.getBoundingClientRect().top, day: bar.classList.contains("day"), here: bar.querySelector("[aria-current]")?.textContent, seen: seen.map((a) => a.textContent) };
+  });
+  expect("no part is lit at the front door", !(await where()).here);
+  const first = await page.$(".bar nav a");
+  const line = () => first.evaluate((a) => getComputedStyle(a, "::after").transform);
+  expect("no line under it yet", (await line()) === "matrix(0, 0, 0, 1, 0, 0)");
+  await first.hover();
+  await pause(500);
+  expect("a line when you point at it", (await line()) === "none");
+  await page.mouse.move(0, Number(height) / 2);
+  for (const [part, name] of [["#practice", "Practice vote"], [".cheat", "Practice vote"], ["#coins", "Your coins"], ["#limits", "What we can’t promise"]]) {
+    await see(part);
+    const now = await where();
+    expect(`${part}: the bar says ${now.here}`, now.top === 0 && !now.day && now.here === name && (Number(width) > 640 || now.seen.join() === name));
+  }
+
   await see("#practice");
   await shot("paper");
   await page.click(".paper button");
@@ -73,6 +93,7 @@ try {
   await page.waitForSelector("#record-ballots li");
   await pause(700);
   await shot("count");
+  expect("the bar turns to daylight over the count", (await where()).day && (await where()).here === "Practice vote");
   expect("twelve votes on the tally", (await page.$$eval("#tally output", (all) => all.reduce((s, o) => s + Number(o.value), 0))) === 12);
   expect("exactly one is mine", (await page.$$("#tally .mine")).length === 1);
   await see("#record");

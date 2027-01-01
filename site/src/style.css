@@ -5,7 +5,8 @@
   font-display: swap;
 }
 
-/* Orange marks where a vote passes: the light in a door, the pen, your own mark. Nothing else is orange. */
+/* Orange is light: in a door that a vote passes, from the pen, in your own mark, and under the place where you are.
+   Nothing else is orange. */
 :root {
   --room: #0e0e10;
   --wall: #161618;
@@ -184,13 +185,41 @@ ol {
 /* ---- top ---- */
 
 .bar {
-  position: absolute;
-  z-index: 3;
+  position: fixed;
+  z-index: 10;
   inset: 0 0 auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 22px var(--edge);
+  border-bottom: 1px solid transparent;
+  transition:
+    padding 0.35s var(--out),
+    background 0.25s,
+    border-color 0.25s,
+    color 0.25s;
+}
+
+.bar.moved {
+  padding-block: 13px;
+  border-color: #ffffff17;
+  background: color-mix(in srgb, var(--room) 93%, transparent);
+  backdrop-filter: blur(14px);
+}
+
+/* over the count */
+.bar.day {
+  border-color: #17150f24;
+  background: color-mix(in srgb, var(--pillar) 93%, transparent);
+  color: var(--ink);
+}
+
+.bar .pillar {
+  transition: fill 0.25s;
+}
+
+.bar.day .pillar {
+  fill: var(--ink);
 }
 
 .brand {
@@ -210,13 +239,34 @@ ol {
 }
 
 .bar nav a {
+  position: relative;
+  padding-block: 7px;
   text-decoration: none;
   color: var(--quiet);
   transition: color 0.2s;
 }
 
-.bar nav a:hover {
-  color: var(--pillar);
+/* light through a gap: it starts in the middle */
+.bar nav a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--light);
+  transform: scaleX(0);
+  transition: transform 0.4s var(--out);
+}
+
+.bar nav a:is(:hover, :focus-visible, [aria-current]) {
+  color: inherit;
+}
+
+.bar nav a:is(:hover, :focus-visible, [aria-current])::after {
+  transform: none;
+}
+
+.bar.day nav a:not(:hover, :focus-visible, [aria-current]) {
+  color: var(--quiet-ink);
 }
 
 /* ---- the hall ---- */
@@ -1020,7 +1070,7 @@ h1.lit {
 
 .cheat-head {
   position: sticky;
-  top: 72px;
+  top: 96px;
   align-self: start;
 }
 
@@ -1288,7 +1338,9 @@ body > footer .logo {
 }
 
 @media (max-width: 640px) {
-  .bar nav a:not(:first-child) {
+  /* one at a time: where you are, or where to start */
+  .bar nav:has([aria-current]) a:not([aria-current]),
+  .bar nav:not(:has([aria-current])) a:not(:first-child) {
     display: none;
   }
 

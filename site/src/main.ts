@@ -1,3 +1,4 @@
+import { bar } from "./bar";
 import { booth } from "./booth";
 import { cheats } from "./cheats";
 import { openBox, othersVote } from "./count";
@@ -7,6 +8,7 @@ import { enter } from "./enter";
 import { LAST_CARD, type PaperText, status } from "./server";
 
 enter();
+bar();
 hall($("#doors"), $("#title"));
 booth($("#stage"), $("#beside"), openBox);
 cheats($("#cheats"));

@@ -3,6 +3,7 @@
 // The seat is made here, kept in this browser, and never sent. The server learns a card's return address and
 // the public half of its seat, and later receives ballots that name no card. After a card is made, nothing we
 // ask the server says which card is ours.
+import { bar } from "./bar";
 import { $, make, wait } from "./dom";
 import { crowd } from "./doors";
 import { enter } from "./enter";
@@ -689,4 +690,5 @@ async function begin() {
 }
 
 enter();
+bar();
 begin().catch((error) => say("There’s no ballot open right now.", error.message, row(button("Try a practice vote", () => (location.href = "/#practice")))));
