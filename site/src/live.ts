@@ -520,8 +520,8 @@ async function post(form: HTMLFormElement, answers: number[], done = new Set<str
     busy = false;
     trouble = { why: (error as Error).message, answers, done };
     again();
-    // nobody may be looking at this page, so it keeps trying by itself
-    if ((error as server.Trouble).passing) setTimeout(retry, Math.min(30000, status.seconds_per_block * 1000));
+    // nobody may be looking at this page, so it keeps trying by itself, and not in step with everybody else
+    if ((error as server.Trouble).passing) setTimeout(retry, Math.min(30000, status.seconds_per_block * 1000) * (0.5 + Math.random()));
     return;
   }
   delete me!.choice;
