@@ -1,11 +1,13 @@
 // A visitor finds the halls with pretend coins from the front page and goes through everything, while another finds
 // the first hall busy. Then the hall ends by itself, so that it can be started again.
 // node check-try.mjs [folder for screenshots] [width] [height]. Needs `cargo build --release -p somebody`.
+// SITE=https://the-site node check-try.mjs does the same on a site that is already running, in about three minutes.
 import { spawn } from "node:child_process";
 import puppeteer from "puppeteer-core";
 import { preview } from "vite";
 
 const [shots, width = 1440, height = 900] = process.argv.slice(2);
+const running = process.env.SITE;
 const problems = [];
 const expect = (what, ok) => ok || problems.push(what);
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -16,11 +18,11 @@ const hall = async () => {
   const ended = new Promise((done) => child.on("exit", done));
   return { child, ended, url: await new Promise((done) => child.stdout.once("data", (d) => done(String(d).trim()))) };
 };
-const halls = await Promise.all([hall(), hall()]);
+const halls = running ? [] : await Promise.all([hall(), hall()]);
 // as Caddy does on the server: each hall under a path of its own
 const proxy = Object.fromEntries(halls.map(({ url }, i) => [`/try/${i + 1}`, { target: url, rewrite: (path) => path.slice(6) }]));
-const site = await preview({ preview: { port: 0, proxy } });
-const url = site.resolvedUrls.local[0];
+const site = running ? undefined : await preview({ preview: { port: 0, proxy } });
+const url = running ?? site.resolvedUrls.local[0];
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 let n = 0;
 
@@ -29,7 +31,7 @@ async function visitor(name) {
   const phone = Number(width) < 700;
   await page.setViewport({ width: Number(width), height: Number(height), deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, isMobile: phone });
   page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
-  const until = (words, ms = 60000) =>
+  const until = (words, ms = running ? 180000 : 60000) =>
     page.waitForFunction((w) => document.querySelector("#beside h2")?.textContent.startsWith(w), { timeout: ms }, words).catch(async () => {
       throw new Error(`${name} waited for “${words}” but saw “${await page.$eval("#beside h2", (e) => e.textContent).catch(() => "nothing")}”`);
     });
@@ -52,7 +54,8 @@ try {
   await pause(3000);
   const ada = await visitor("Ada");
   await ada.enter();
-  expect("Ada is in the first hall", new URL(ada.page.url()).pathname === "/try/1/ballot/");
+  const hers = new URL(ada.page.url()).pathname.replace("ballot/", "");
+  expect(`Ada is in a hall: ${hers}`, running ? /^\/try\/\d\/$/.test(hers) : hers === "/try/1/");
   expect("and is told that it is a rehearsal", await ada.page.$eval("#pretend", (e) => !e.hidden));
   const crowd = await ada.page.$eval("#beside .note", (e) => e.textContent);
   expect(`others are in already: ${crowd}`, crowd.startsWith("11 cards"));
@@ -71,7 +74,8 @@ try {
 
   const ben = await visitor("Ben");
   await ben.enter();
-  expect("the first hall is busy, so Ben is sent to the second", new URL(ben.page.url()).pathname === "/try/2/ballot/");
+  const his = new URL(ben.page.url()).pathname.replace("ballot/", "");
+  expect(`hers is busy, so Ben is sent to another: ${his}`, his !== hers);
 
   await ada.until("Somebody voted.");
   await ada.shot("voted");
@@ -82,15 +86,15 @@ try {
   expect("her own vote is in there", (await ada.page.$eval("#count-status", (e) => e.textContent)).includes("yours is in there"));
   await ada.page.waitForFunction(() => document.querySelector("#beside p").textContent === "Your coins are home.", { timeout: 30000 });
   const links = await ada.page.$$eval("#facts a", (all) => all.map((a) => new URL(a.href).pathname));
-  expect(`the record links to her own hall: ${links}`, links.length === 4 && links.every((l) => l.startsWith("/try/1/api/")));
+  expect(`the record links to her own hall: ${links}`, links.length === 4 && links.every((l) => l.startsWith(`${hers}api/`)));
 } catch (error) {
   problems.push(error.message);
 } finally {
   await browser.close();
 }
 // five minutes at one block a second, which is quicker here
-if (!problems.length) expect("the hall ends by itself, without trouble", (await Promise.race([halls[0].ended, pause(1500).then(() => "still running")])) !== 1);
+if (!problems.length && !running) expect("the hall ends by itself, without trouble", (await Promise.race([halls[0].ended, pause(1500).then(() => "still running")])) !== 1);
 halls.forEach(({ child }) => child.kill());
-await site.close();
+await site?.close();
 console.log(problems.length ? `PROBLEMS\n${problems.join("\n")}` : "everything works");
 process.exit(problems.length ? 1 : 0);
