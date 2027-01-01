@@ -64,7 +64,7 @@ The hashes inside the proof are the chain's own, tested against the chain's code
 
 ## We attacked it
 
-On January 1 we went through it as an attacker would. **Eleven of our attacks worked, and all eleven are closed now.** Three of them:
+On January 1 we went through it as an attacker would. **Twelve of our attacks worked, and all twelve are closed now.** Three of them:
 
 | We tried to | What happened |
 |---|---|
@@ -73,6 +73,8 @@ On January 1 we went through it as an attacker would. **Eleven of our attacks wo
 | Show voters a crowd that isn't there | It worked: the page believed our server. Now your browser looks up every card itself |
 
 [All of them, and the one that stays open](docs/PROOF.md#what-we-attacked-and-what-broke). **Nobody outside this project has reviewed the proof yet.**
+
+**Your turn:** [the case file](case/README.md) is everything our server keeps about ten votes. Can you match them to the ten cards? [Other places to start](docs/PROOF.md#if-you-want-to-break-it).
 
 ## On the real chain
 
@@ -137,6 +139,7 @@ On our own server, with two processors, 50 votes in the same second were all in 
 | [`server/`](server/src) | Runs a live ballot next to a Parano1d node, counts one again, and sends cards home |
 | [`site/`](site/src) | The website. Every vote, count and cheat on the practice page is real; only its coins are pretend |
 | [`deploy/`](deploy) | Turns a fresh Debian machine into a ballot server |
+| [`case/`](case/README.md) | Everything our server keeps about one ballot, for you to take apart |
 | [`december/`](december/README.md) | The experiments from before January 1, 2027, kept as they ran. Nothing else depends on them |
 
 Everything outside `december/` was written from January 1, 2027. Apache-2.0.

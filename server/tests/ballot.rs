@@ -294,6 +294,25 @@ fn a_changed_vote_leaves_no_trace() {
 }
 
 /// The server may be away when the doors close. The node remembers that block for 36 more.
+/// The file on the disk, not only its tables. SQLite writes each vote behind the one before, so the file would show
+/// who voted first, although no table does.
+#[test]
+fn the_file_forgets_who_came_first() {
+    let hall = Hall::open("order");
+    let cards: Vec<Card> = (1..=9).map(|n| hall.voter(n, 10 * NOID)).collect();
+    hall.until(1_038);
+    let votes: Vec<Vec<u8>> = cards.iter().map(|card| hall.ballot(card, 0, 0, 5).unwrap()).collect();
+    votes.iter().for_each(|vote| assert_eq!(hall.book.cast(vote), Ok(None)));
+    hall.until(1_039);
+    let file = std::fs::read(hall.folder.join("ballot.sqlite")).unwrap();
+    let place = |vote: &Vec<u8>| file.windows(32).position(|w| w == &vote[9_000..9_032]).unwrap();
+    let (mut on_disk, mut by_tag) = (votes.clone(), votes.clone());
+    on_disk.sort_by_key(place);
+    by_tag.sort_by_key(|vote| Ballot::from_bytes(vote).unwrap().tag);
+    let order = |list: &[Vec<u8>]| list.iter().map(|v| votes.iter().position(|w| w == v).unwrap() + 1).collect::<Vec<_>>();
+    assert_eq!(order(&on_disk), order(&by_tag), "on the disk in order of arrival, not of tag");
+}
+
 #[test]
 fn the_doors_can_be_read_late_but_not_too_late() {
     let hall = Hall::open("late");
@@ -412,4 +431,52 @@ fn small_print() {
     assert_eq!(again.cards().unwrap().len(), 1);
     let other = Paper::read(&hall.book.paper.json.replace("Rehearsal", "Another")).unwrap();
     assert!(Book::open(other, hall.chain.clone(), &hall.folder.join("ballot.sqlite")).is_err());
+}
+
+/// Makes the case file: everything our server keeps of a ballot, for anyone who wants to work out who voted for what.
+/// The answer goes into a file of its own, which stays closed for a while.
+///
+///   CASE=folder ANSWER=file cargo test --release -p somebody --test ballot the_case_file -- --ignored
+#[test]
+#[ignore = "writes a case file"]
+fn the_case_file() {
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}=…"));
+    let mut dice = std::fs::File::open("/dev/urandom").unwrap();
+    let mut random = || {
+        let mut bytes = [0; 32];
+        std::io::Read::read_exact(&mut dice, &mut bytes).unwrap();
+        bytes
+    };
+    let hall = Hall::with("case", |text| {
+        text.title = "The case file".into();
+        let answers = ["Yes, it was me", "No", "I saw nothing"];
+        text.questions =
+            vec![Question { ask: "Did you eat the last biscuit?".into(), answers: answers.map(String::from).into() }];
+    });
+    let terms = hall.book.paper.terms;
+    // ten people come in whenever they like, with secrets that nobody else has
+    let mut people: Vec<(Card, u16)> =
+        [0, 0, 0, 0, 0, 0, 1, 1, 2, 2].map(|answer| (Card { seat: random(), home: random() }, answer)).into();
+    people.sort_by_key(|_| random());
+    for (i, (card, _)) in people.iter().enumerate() {
+        hall.book.register(&card.home, &card.public_seat()).unwrap();
+        hall.chain.pay(card.address(&terms), 10 * NOID);
+        hall.until(1_001 + i as u64 + u64::from(random()[0] & 1));
+    }
+    hall.until(1_038);
+    // and vote whenever they like
+    people.sort_by_key(|_| random());
+    let mut pairs = Vec::new();
+    for (i, (card, answer)) in people.iter().enumerate() {
+        hall.until(1_039 + 2 * i as u64);
+        let sequence = u32::from_le_bytes(random()[..4].try_into().unwrap()) >> 1;
+        let vote = hall.ballot(card, 0, *answer, sequence).unwrap();
+        assert_eq!(hall.book.cast(&vote), Ok(None));
+        pairs.push(format!("{} {}", address::show(&card.address(&terms)), hex::encode(Ballot::from_bytes(&vote).unwrap().tag)));
+    }
+    hall.until(1_062);
+    pairs.sort();
+    std::fs::write(var("ANSWER"), format!("{}\n{}\n", hex::encode(random()), pairs.join("\n"))).unwrap();
+    std::fs::create_dir_all(var("CASE")).unwrap();
+    std::fs::copy(hall.folder.join("ballot.sqlite"), PathBuf::from(var("CASE")).join("ballot.sqlite")).unwrap();
 }

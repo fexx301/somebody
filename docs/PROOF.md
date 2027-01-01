@@ -77,6 +77,7 @@ On 1 January we went through all of it as an attacker would, twice.
 | Recognise one visitor by the block they were given | **It worked**, with ten blocks to choose from. Now the paper names one |
 | Find out which card a visitor holds by leaving it off the list | **It worked.** Now the page refuses to go on |
 | Find a vote that was changed on the server's disk | **It worked.** The database kept it in a side file for a while. Now that file is emptied at once, or with the next block if somebody is reading it just then |
+| Read from the raw database file who voted first | **It worked**, although no table shows it. SQLite writes each vote behind the one before. Now the file is written anew with every block, in order of tag |
 | Show voters a crowd that isn't there | **It worked.** The page believed the server. Now the browser counts for itself |
 | Publish a wrong box: a vote twice, one sent for another, none at all, other totals | **Some of it got past our own recount.** Now each is a test that must fail |
 | Call a real ballot a rehearsal, so that the page asks the server itself about blocks | **It worked.** Now the paper says so, and the link names the paper |
@@ -85,6 +86,22 @@ On 1 January we went through all of it as an attacker would, twice.
 | Match a card and a vote by connection | **It works for whoever runs the server.** Voting later, from another device and network, makes it much harder |
 
 These are our own attacks. They don't replace a review by someone else.
+
+## If you want to break it
+
+Please do. About 1,700 lines in [`proof/src`](../proof/src) must be right, and `./check.sh` runs every attack we know. This is where we would look first:
+
+| Look at | Because |
+|---|---|
+| `ballot()` in [`circuit.rs`](../proof/src/circuit.rs): does a rule bind every hidden value? | One missing rule, and somebody votes with a card that isn't theirs, or isn't there |
+| `prove()` and `verify()` in [`argument.rs`](../proof/src/argument.rs): the masks, the columns, and where the random questions come from | We wrote this proof system ourselves, from the paper. A mask used twice would give a voter away |
+| The share of 0.5625 under [Why a false ballot fails](#why-a-false-ballot-fails) | It rests on a newer result than the Ligero paper |
+| [`book.rs`](../server/src/book.rs) and [`live.ts`](../site/src/live.ts): what our server can find out, or make up | Most of what broke so far was here |
+| [The case file](../case/README.md): everything our server keeps about ten votes | Can you match them to the ten cards? |
+
+`cast_anyway()` in [`lib.rs`](../proof/src/lib.rs) makes false ballots for you, without the checks that an honest program does first.
+
+**Have you found something that would work on a real vote?** Please open an issue that says only that you have, without the details, and we'll get in touch.
 
 ## What this does not cover
 

@@ -15,7 +15,10 @@ use somebody_proof::{card_address, Ballot, Choice, MAX_FEE_MICRONOID};
 use std::{
     collections::{BTreeSet, HashMap},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc, Mutex,
+    },
 };
 
 /// At most this many unpaid cards. High, because whoever fills it up keeps new voters out.
@@ -30,6 +33,8 @@ pub struct Book {
     now: Mutex<Now>,
     /// Cards being sent home, and when we last tried.
     sending: Mutex<HashMap<[u8; 32], u64>>,
+    /// Votes came in since the database was last written anew.
+    in_order_of_arrival: AtomicBool,
 }
 
 #[derive(Default)]
@@ -111,7 +116,14 @@ impl Book {
             return problem("This folder holds another ballot. One folder, one paper.");
         }
         db.execute("INSERT OR IGNORE INTO paper VALUES (?1, ?2)", params![paper.terms.hash, paper.json])?;
-        Ok(Book { paper, node, db: Mutex::new(db), now: Mutex::default(), sending: Mutex::default() })
+        Ok(Book {
+            paper,
+            node,
+            db: Mutex::new(db),
+            now: Mutex::default(),
+            sending: Mutex::default(),
+            in_order_of_arrival: true.into(),
+        })
     }
 
     /// Writes down a new card. Returns its address, which the voter's own browser has already worked out, and
@@ -170,7 +182,14 @@ impl Book {
             now.time = block.time;
             now.seconds_per_block = before.and_then(|before| pace(&before, &block)).unwrap_or(30.0);
         }
-        self.tidy(&self.db.lock().unwrap())?;
+        let db = self.db.lock().unwrap();
+        // SQLite writes each vote behind the one before, so the file would show who voted first, although no table
+        // does. Written anew, it is in order of tag.
+        if self.in_order_of_arrival.load(Relaxed) {
+            db.execute_batch("VACUUM")?;
+            self.in_order_of_arrival.store(false, Relaxed);
+        }
+        self.tidy(&db)?;
         doors
     }
 
@@ -281,6 +300,7 @@ impl Book {
              WHERE excluded.sequence > ballots.sequence",
             params![ballot.tag, choice.question, choice.answer, choice.sequence, ballot.root, bytes],
         )?;
+        self.in_order_of_arrival.store(true, Relaxed);
         if changed == 0 {
             return Ok(Some(db.query_row("SELECT sequence FROM ballots WHERE tag = ?1", [ballot.tag], |r| r.get(0))?));
         }
