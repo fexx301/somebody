@@ -1945,4 +1945,10 @@ body:has(.pretend:not([hidden])) {
   .invite .walk span {
     display: none;
   }
+
+  /* what the count says stays under its title, and the table stands still while it runs */
+  .count-head {
+    flex-direction: column;
+    align-items: start;
+  }
 }

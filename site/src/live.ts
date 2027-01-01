@@ -671,17 +671,20 @@ async function openBox(ready: Promise<void>) {
   start.hidden = !total && !mine.size && found.counts.flat().every((n) => !n);
   start.textContent = "Count them yourself";
   start.onclick = async () => {
-    start.hidden = true;
+    // it stays where it is and as wide as it is, so that nothing moves while the votes are checked
+    start.style.minWidth = `${start.offsetWidth}px`;
+    start.disabled = true;
+    start.textContent = "Counting…";
     try {
       await countAgain(found, line, mine);
-      if (!paper.pretend) return;
       start.textContent = "Back to the front page";
       start.onclick = () => (location.href = "/");
-      start.hidden = false;
+      start.hidden = !paper.pretend;
     } catch (error) {
       $("#count-status").textContent = (error as Error).message;
-      start.hidden = false;
+      start.textContent = "Count them yourself";
     }
+    start.disabled = false;
   };
   await ready;
   if (!secret(found.counts)) return;
