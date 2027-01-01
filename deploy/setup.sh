@@ -56,7 +56,7 @@ install -d /etc/systemd/system/caddy.service.d
 printf '[Service]\nEnvironment=DOMAIN=%s\n' "$domain" > /etc/systemd/system/caddy.service.d/domain.conf
 systemctl daemon-reload
 
-# The published wallet. It may send finished cards home and nothing else, and it is in the README for everyone, so it
+# The published wallet. It may send finished cards home and nothing else, and it is in docs/RUN.md for everyone, so it
 # is no secret. The wallet that the node made for itself is kept next to it.
 home=/var/lib/somebody
 if [ ! -f $home/published-wallet ]; then

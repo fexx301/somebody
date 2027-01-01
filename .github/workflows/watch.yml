@@ -1,0 +1,28 @@
+# While a real ballot runs: every ten minutes a copy of its cards outside its server, and a mail when something stopped.
+# The repository variable BALLOT holds the ballot's address, such as https://the-site or https://the-site/b/NAME.
+name: Watch the ballot
+on:
+  schedule:
+    - cron: "*/10 * 8-14 1 *"
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Address of the ballot
+        required: true
+permissions:
+  contents: read
+jobs:
+  watch:
+    if: github.event_name == 'workflow_dispatch' || vars.BALLOT != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: deploy/watch.sh "$SITE" copy
+        env:
+          SITE: ${{ inputs.site || vars.BALLOT }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cards
+          path: copy
+          retention-days: 30
