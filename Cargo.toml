@@ -1,0 +1,24 @@
+[workspace]
+members = ["proof"]
+exclude = ["december"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/fexx301/somebody"
+
+# Parano1d's own hash code, pinned to one commit.
+[workspace.dependencies]
+noid_core = { git = "https://github.com/proof-native/parano1d", rev = "75f88fcd523f0789fa4783099e0b8c329dc4c597" }
+noid_poseidon2b = { git = "https://github.com/proof-native/parano1d", rev = "75f88fcd523f0789fa4783099e0b8c329dc4c597" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+# Proofs are too slow to test without optimisation.
+[profile.test]
+opt-level = 3

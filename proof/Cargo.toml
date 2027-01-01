@@ -1,0 +1,13 @@
+[package]
+name = "somebody-proof"
+description = "Proves that a locked NOID voter card may vote, without showing which card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+noid_core.workspace = true
+noid_poseidon2b.workspace = true
+blake3 = { version = "1", default-features = false, features = ["pure"] }
+getrandom = "0.2"
