@@ -78,7 +78,7 @@ try {
   await shot("paper");
   await page.click(".paper button");
   expect("asks for a mark first", (await text(".how")) === "Mark one box first.");
-  await page.click(".paper label:nth-of-type(3)");
+  await page.click(".paper label:nth-of-type(1)");
   await pause(500);
   await shot("marked");
   await page.click(".paper button");
@@ -98,35 +98,46 @@ try {
   }));
 
   await page.click("#beside .button");
-  await page.waitForFunction(() => document.querySelector("#count-title").textContent.startsWith("12 votes"), { timeout: 60000 });
+  await page.waitForFunction(() => document.querySelector("#count-title").textContent.startsWith("10 votes"), { timeout: 60000 });
   await page.waitForSelector("#record-ballots li");
   await pause(700);
   await shot("count");
   expect("the bar turns to daylight over the count", (await where()).day && (await where()).here === "Practice vote");
-  expect("twelve votes on the tally", (await page.$$eval("#tally output", (all) => all.reduce((s, o) => s + Number(o.value), 0))) === 12);
+  expect("ten votes on the tally", (await page.$$eval("#tally output", (all) => all.reduce((s, o) => s + Number(o.value), 0))) === 10);
+  expect("the result, and what it doesn’t say", (await text("#punchline")) === "6 said “Yes, it was me”. Nobody knows who.");
   expect("exactly one is mine", (await page.$$("#tally .mine")).length === 1);
+  await page.mouse.move(0, 0);
   await see("#record");
-  await page.hover("#record-cards li:nth-child(4)");
-  await pause(700);
-  expect("one line to every vote", (await page.$$("#maybes path")).length === 12);
-  await shot("record");
+  const lines = async () => (await page.$$("#maybes path")).length;
+  const lit = async () => [(await page.$$("#record-ballots .lit")).length, (await page.$$("#record-ballots .dim")).length].join();
+  const view = (which) => page.click(`#view label:${which}-of-type`);
   // the same votes as an ordinary coin vote would publish them: every card leads to one vote, and the count is the same
-  await page.click("#view label:first-of-type");
-  await page.hover("#record h3");
+  await view("first");
   await pause(700);
-  expect("one line from every card", (await page.$$("#maybes path")).length === 12);
+  expect("one line from every card", (await lines()) === 10);
   await shot("public");
+  await view("last");
+  expect("nothing is lit until a card is picked", (await lines()) === 0 && (await lit()) === "0,0");
+  await page.click("#record-cards li:nth-child(4)");
+  await pause(700);
+  expect("light falls on every vote", (await lines()) === 10 && (await lit()) === "10,0");
+  await shot("record");
+  await view("first");
+  await pause(700);
+  expect("and in public on one, for the same card", (await lines()) === 1 && (await lit()) === "1,9");
+  await shot("public-card");
   const told = [];
-  for (let card = 1; card <= 12; card++) {
-    await page.hover(`#record-cards li:nth-child(${card})`);
-    expect("one line from this card", (await page.$$("#maybes path")).length === 1);
+  for (let card = 1; card <= 10; card++) {
+    await page.click(`#record-cards li:nth-child(${card})`);
+    expect("one line from this card", (await lines()) === 1 && (await lit()) === "1,9");
     told.push((await text("#verdict")).match(/voted “(.+)”/)?.[1]);
   }
+  expect("the words stay on the screen", await page.$eval("#verdict", (e) => e.getBoundingClientRect().bottom <= innerHeight + 1 && e.getBoundingClientRect().top >= 0));
   const tally = await page.$$eval("#tally li", (all) => all.flatMap((l) => Array(Number(l.querySelector("output").value)).fill(l.firstElementChild.textContent)));
   expect("the public view tells the same votes", told.sort().join() === tally.sort().join());
-  await page.click("#view label:last-of-type");
-  await page.hover("#record-cards li:nth-child(4)");
-  expect("and Somebody tells none of them", (await page.$$("#maybes path")).length === 12 && !(await text("#verdict")).includes("voted"));
+  await view("last");
+  await page.click("#record-cards li:nth-child(4)");
+  expect("and Somebody tells none of them", (await lines()) === 10 && !(await text("#verdict")).includes("voted"));
 
   await see(".cheat");
   for (const button of await page.$$("#cheats button")) await button.click();
@@ -138,14 +149,14 @@ try {
   await see("#limits");
   await shot("limits");
 
-  // change the vote: the count must still be twelve, with the new answer
+  // change the vote: the count must still be ten, with the new answer
   await see("#practice");
   await page.click("#beside .second");
   await page.click(".paper label:nth-of-type(2)");
   await page.click(".paper button");
   await page.waitForSelector(".receipt.out", { timeout: 20000 });
   await page.click("#beside .button");
-  await page.waitForFunction(() => document.querySelector("#count-title").textContent.startsWith("12 votes"), { timeout: 60000 });
+  await page.waitForFunction(() => document.querySelector("#count-title").textContent.startsWith("10 votes"), { timeout: 60000 });
   expect("a changed vote replaces the old one", (await page.$$("#tally li:nth-child(2) .mine")).length === 1);
 } catch (error) {
   problems.push(error.message);

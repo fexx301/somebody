@@ -1,11 +1,11 @@
-// The practice ballot: twelve cards that exist only in this browser.
+// The practice ballot: ten cards that exist only in this browser.
 import { pool } from "./pool";
 import type { Job } from "./worker";
 
-export const VOTERS = 12;
+export const VOTERS = 10;
 export const PAPER = {
-  question: "Should this meeting have been an email?",
-  answers: ["Yes", "No", "I called the meeting"],
+  question: "Did you eat the last biscuit?",
+  answers: ["Yes, it was me", "No", "I saw nothing"],
 };
 
 const seed = crypto.getRandomValues(new Uint8Array(32));
