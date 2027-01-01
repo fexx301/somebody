@@ -305,7 +305,8 @@ fn count_again(link: &str, explorer: &str) -> Result<()> {
     if results.counts != recount.counts || wrong > 0 {
         return problem("\nThis does NOT match what the site says.");
     }
-    println!("\n{} ballots checked here. This matches the site.", results.ballots.len());
+    let n = results.ballots.len();
+    println!("\n{n} ballot{} checked here. This matches the site.", if n == 1 { "" } else { "s" });
     Ok(())
 }
 
