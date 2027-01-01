@@ -49,10 +49,22 @@ A ballot is 339 KB. On an M4 Pro it takes 0.17 s to make and 0.11 s to check; in
 
 Nothing is encrypted, so there is no key that could open a ballot later.
 
+## What a published ballot shows
+
+| It shows | So we made sure that |
+|---|---|
+| Which block it was made from | Everyone votes from the same block, the one where the doors closed. Otherwise a ballot would show roughly when it was cast, and "I just voted" would give an answer away. A ballot from any other block is not counted. |
+| Its sequence number | Numbers start anywhere and rise by any amount, so they don't show whose vote was changed. |
+| Its tag and answer | Ballots are published only after the vote, in order of tag. |
+
+A lying server could also pretend that the crowd is bigger than it is. So each voter's browser works out every listed card from its seat and return address, and looks for it in that block's State. The number on the screen is the number it found.
+
 ## What this does not cover
 
-- **The proof speaks about one State root.** Whoever counts must accept only roots of final blocks before the end block, and keep one ballot per tag.
+- **The proof speaks about one State root.** Whoever counts must look that root up themselves, accept no other, and keep one ballot per tag.
 - **A crowd is still needed.** The proof hides a card among the cards in that State. With few cards, or a unanimous result, the result itself gives people away.
+- **Connections.** Whoever runs the server sees which connection takes a card and which one sends a ballot. Ours writes neither down, but nobody can check that. A card can be saved and opened on another connection: after it is made, the page never tells the server which card it holds.
+- **The page itself.** It comes from the same server. To trust only code you have read, run it from source: `BALLOT=https://the-ballot-site npm run dev` in `site/`.
 - **Assumptions:** Poseidon2b and BLAKE3 behave like good hash functions, and the device's random numbers are random.
 - **The tree depth is fixed at 24,** today's State size. If the chain grows its State, this needs a new version.
 - **Only the card's address ties it to the paper's first 128 bits.** The ballot itself is tied to all 256.

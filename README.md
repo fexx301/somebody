@@ -33,13 +33,23 @@ cargo build --release
 
 Open the address it prints. That is a whole live ballot with pretend coins: take a card, pay it, vote, and watch the box open about four minutes later. Two more checks walk through the site in real Chrome: `node check.mjs` and `node check-live.mjs`, both in `site/`.
 
+## How a ballot runs
+
+1. **Take a card.** Your browser makes a secret seat and works out an address for it. You send NOID there.
+2. **The doors close** at a block that the ballot paper names. Everyone who is in by then can vote, and nobody else.
+3. **Vote.** Your browser proves that one of the cards in that block is yours, and doesn't say which. You can change your vote until the box closes.
+4. **The box opens.** Every ballot is published, and anyone can count them.
+5. **The coins go home,** each to the address inside its card.
+
+Everyone votes from the same block so that a published ballot doesn't show when it was made.
+
 ## Count a ballot again, without trusting us
 
 ```sh
 somebody recount https://the-ballot-site
 ```
 
-It downloads every ballot, looks up the blocks at a public explorer, checks each proof on your computer, and says whether the count matches.
+It downloads every ballot, looks up the one block they must all come from at a public explorer, checks each proof on your computer, and says whether the count matches.
 
 ## Get cards home without us
 
@@ -49,13 +59,13 @@ Anyone can send finished cards home. Load the official Parano1d program with the
 somebody home https://the-ballot-site --node http://127.0.0.1:9601
 ```
 
-The published key is the 32 letters `somebody: sends cards home only.` As 64 hex digits: `736f6d65626f64793a2073656e647320636172647320686f6d65206f6e6c792e`. It can do nothing else: the chain lets each coin go only to the address inside its card, and only after the vote. Never keep coins of your own under it.
+The published key is the 32 letters `somebody: sends cards home only.` As 64 hex digits: `736f6d65626f64793a2073656e647320636172647320686f6d65206f6e6c792e`. With a card it can do nothing else: the chain lets each coin go only to the address inside its card, and only after the vote. Never keep coins of your own under it.
 
 ## Run a ballot
 
 ```sh
 somebody paper ballot.json          # checks the paper and prints its name
-somebody serve --paper ballot.json --folder data --site site/dist \\
+somebody serve --paper ballot.json --folder data --site site/dist \
   --node http://127.0.0.1:9601 --node-data ~/.parano1d/data --send-home
 ```
 
@@ -65,7 +75,8 @@ Put a web server with HTTPS in front of it. It keeps no logs, no times and no ne
 
 - Taking part is visible. Your choice is not.
 - It counts coins, not people.
-- A small crowd gives less cover.
+- A small crowd gives less cover, and so does a card much bigger than the rest.
+- Whoever runs the server sees connections. To be hidden from them too, save your card and vote on another connection.
 - The proof design is new and has had no outside review.
 
 ## License
