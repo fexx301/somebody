@@ -173,6 +173,23 @@ try {
   }
   expect("no sideways scrolling", await ben.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+  // The same check as no_number_turns_up_twice in proof/src/tests.rs, on ballots that browsers made. It would
+  // catch a browser that handed out bad random numbers.
+  const known = new Set();
+  const { ballots } = await (await fetch(`${url}/api/results`)).json();
+  for (const { tag } of ballots) {
+    const file = Buffer.from(await (await fetch(`${url}/api/ballots/${tag}`)).arrayBuffer());
+    const from = 88 + 128 * 32;
+    const columns = from + 5 * 1024 * 16 + 2;
+    const wide = file.readUInt16LE(columns - 2) * 16;
+    const places = Array.from({ length: 5 * 1024 }, (_, i) => from + i * 16);
+    for (let c = columns; c < file.length; c += wide + 7 * 32) for (let at = c; at < c + wide; at += 16) places.push(at);
+    const shown = places.map((at) => file.toString("hex", at, at + 16)).filter((n) => /[^0]/.test(n));
+    expect("only the products of data cells are zero", places.length - shown.length === 1024 - 176);
+    expect("no number turns up twice", shown.every((n) => !known.has(n) && known.add(n)));
+  }
+  expect("enough numbers to mean something", known.size > 60000);
+
   // what left each browser
   for (const p of [ada, ben, cy, dee]) {
     const { seat } = await p.mine();

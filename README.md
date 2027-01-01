@@ -59,7 +59,7 @@ Anyone can send finished cards home. Load the official Parano1d program with the
 somebody home https://the-ballot-site --node http://127.0.0.1:9601
 ```
 
-The published key is the 32 letters `somebody: sends cards home only.` As 64 hex digits: `736f6d65626f64793a2073656e647320636172647320686f6d65206f6e6c792e`. With a card it can do nothing else: the chain lets each coin go only to the address inside its card, and only after the vote. Never keep coins of your own under it.
+The published key is the 32 letters `somebody: sends cards home only.` As 64 hex digits: `736f6d65626f64793a2073656e647320636172647320686f6d65206f6e6c792e`. With a card it can do nothing else: the chain lets each coin go only to the address inside its card, and only after the vote. Never keep coins of your own under it. Whoever sends a card home chooses the fee, and the card allows at most 0.02 NOID.
 
 ## Run a ballot
 
@@ -76,7 +76,7 @@ Put a web server with HTTPS in front of it. It keeps no logs, no times and no ne
 - Taking part is visible. Your choice is not.
 - It counts coins, not people.
 - A small crowd gives less cover, and so does a card much bigger than the rest.
-- Whoever runs the server sees connections. To be hidden from them too, save your card and vote on another connection.
+- Whoever runs the server sees the count early, and sees connections. To be hidden from them too, save your card and vote on another connection.
 - The proof design is new and has had no outside review.
 
 ## License
