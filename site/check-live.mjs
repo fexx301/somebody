@@ -258,7 +258,8 @@ try {
   await ben.shot("count");
   for (const p of all) {
     const totals = await p.page.$$eval("#tallies output", (every) => every.map((o) => Number(o.value)));
-    expect(`the count is 7, 4, 4, 3 and not ${totals}`, String(totals) === "7,4,4,3");
+    expect(`the count is 9, 3, 4, 2 and not ${totals}`, String(totals) === "9,3,4,2");
+    expect("the result says what it doesn’t say", (await p.page.$eval("#secret", (e) => e.textContent)) === "9 said “A phone wallet”. Nobody knows who.");
   }
   const verdict = (p) => p.page.$eval("#count-status", (e) => e.textContent);
   for (const p of all) expect("the recount says that it matches", (await verdict(p)).startsWith("Your count matches the published one."));

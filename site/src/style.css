@@ -498,6 +498,17 @@ h1.lit {
   font-size: 1.125rem;
 }
 
+.beside h2 span {
+  display: block;
+  color: #6f685d;
+}
+
+@media (min-width: 901px) {
+  .beside h2 span {
+    white-space: nowrap;
+  }
+}
+
 .beside > p strong {
   color: var(--pillar);
   font-weight: 650;
@@ -1737,7 +1748,11 @@ body:has(.pretend:not([hidden])) {
   }
 
   .live .posted {
-    gap: 32px;
+    gap: 28px;
+  }
+
+  .live .posted .big-door {
+    width: 150px;
   }
 
   .times {

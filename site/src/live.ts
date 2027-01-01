@@ -4,7 +4,7 @@
 // the public half of its seat, and later receives ballots that name no card. After a card is made, nothing we
 // ask the server says which card is ours.
 import { bar } from "./bar";
-import { $, calm, make, wait } from "./dom";
+import { $, calm, headline, make, wait } from "./dom";
 import { crowd } from "./doors";
 import { enter } from "./enter";
 import { mark } from "./mark";
@@ -101,8 +101,7 @@ function bright(text: string) {
 /** What this step is about, and the rest. The paper stands between the two on a phone, and beside them elsewhere. */
 function say(title: string, text: string | (string | Element)[], ...rest: Element[]) {
   // the same words stay where they are, so that they don't arrive again
-  if (!beside.childElementCount || $("h2", beside).textContent !== title) beside.replaceChildren(make(`<h2 tabindex="-1"></h2>`), make(`<p></p>`));
-  $("h2", beside).textContent = title;
+  if (beside.querySelector("h2")?.textContent !== title.replace("\n", " ")) beside.replaceChildren(headline(title), make(`<p></p>`));
   $("p", beside).replaceChildren(...[text].flat());
   more.replaceChildren(...rest);
 }
@@ -552,12 +551,13 @@ function retry() {
 function voted(same: boolean) {
   const marks = Object.keys(me!.votes);
   const all = block!.crowd;
-  const from = all === 1 ? "Yours is the only card, so this vote is no secret." : `It came from one of ${all} cards, and nobody can tell which.`;
+  const from = all === 1 ? "Yours is the only card, so this vote is no secret." : `It came from one of ${all} cards.`;
+  const title = all > 1 && all >= paper.crowd ? "Somebody voted.\nNobody knows who." : "Somebody voted.";
   // without a word about what comes next, this looks like a dead end
   const next = paper.pretend ? "Stay here: the box opens by itself in a moment." : `You’re done. The box opens ${when(paper.closes + 1)}, and then you can count the votes yourself.`;
   const change = second("Change my vote", () => ((changing = true), again()));
   say(
-    "Somebody voted.",
+    title,
     [`${from} `, bright(next)],
     crowd(Math.min(all, 60)),
     progress(),
@@ -585,8 +585,8 @@ function closed(same: boolean) {
   const open = bigDoor();
   stage.replaceChildren(open);
   requestAnimationFrame(() => open.classList.remove("away"));
-  openBox().catch((error) => ($("#count-status").textContent = error.message));
-  if (!block) prepare().then(facts);
+  const ready = block ? Promise.resolve() : prepare().then(facts);
+  openBox(ready).catch((error) => ($("#count-status").textContent = error.message));
 }
 
 /** The public record of a finished ballot, for whoever comes by later. */
@@ -628,7 +628,7 @@ function fits({ counts, ballots }: server.Results) {
   );
 }
 
-async function openBox() {
+async function openBox(ready: Promise<void>) {
   const found = await server.results();
   const mine = new Set(Object.keys(me?.votes ?? {}));
   const total = found.ballots.length;
@@ -671,6 +671,20 @@ async function openBox() {
       start.hidden = false;
     }
   };
+  await ready;
+  secret(found.counts);
+}
+
+/** What all of this is for, in one line. Only where it holds: a small crowd or a unanimous answer gives people away. */
+function secret(counts: number[][]) {
+  const [most, second] = [...counts[0]].sort((a, b) => b - a);
+  const mixed = counts.every((answers) => answers.filter(Boolean).length > 1);
+  $("#secret").textContent =
+    !block || block.crowd < Math.max(2, paper.crowd) || !mixed
+      ? ""
+      : counts.length === 1 && most > second
+        ? `${most} said “${paper.questions[0].answers[counts[0].indexOf(most)]}”. Nobody knows who.`
+        : "Nobody knows who voted for what.";
 }
 
 /** Downloads every ballot and checks it here, against the one block they must all come from. */
@@ -712,6 +726,7 @@ async function countAgain(found: server.Results, line: (q: number, a: number) =>
     return !inBox || inBox.sequence < number || (inBox.sequence === number && inBox.answer !== answer) ? "wrong" : inBox.sequence > number ? "newer" : "right";
   });
   const seconds = ((performance.now() - began) / 1000).toFixed(1);
+  if (bad || !same) $("#secret").textContent = "";
   $("#count-title").textContent = `${seen.size === 1 ? "One vote" : `${seen.size} votes`}. You counted ${seen.size === 1 ? "it" : "them"}.`;
   said.textContent = bad
     ? `${bad} of the published votes did not pass. This count is wrong: please tell everyone.`

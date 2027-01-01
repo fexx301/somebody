@@ -1,6 +1,6 @@
 // The practice vote.
 import { cardAddress, cast, PAPER, VOTERS } from "./ballots";
-import { make, wait } from "./dom";
+import { headline, make, wait } from "./dom";
 import { crowd, door } from "./doors";
 import { mark } from "./mark";
 import { bigDoor, fold, paper } from "./paper";
@@ -12,11 +12,9 @@ let sequence = 0;
 
 export function booth(stage: HTMLElement, beside: HTMLElement, openBox: () => void) {
   const say = (title: string, text: string, ...more: Element[]) => {
-    const heading = make(`<h2 tabindex="-1"></h2>`);
-    heading.textContent = title;
     const body = make(`<p></p>`);
     body.textContent = text;
-    beside.replaceChildren(heading, body, ...more);
+    beside.replaceChildren(headline(title), body, ...more);
   };
 
   const invite = () => {
@@ -73,7 +71,7 @@ export function booth(stage: HTMLElement, beside: HTMLElement, openBox: () => vo
     const row = make(`<div class="row"></div>`);
     row.append(open, again());
     say(
-      "Somebody voted.",
+      "Somebody voted.\nNobody knows who.",
       `It was one of these ${VOTERS} cards. The proof took ${(took / 1000).toFixed(1)} seconds to make, and your card isn’t in it.`,
       crowd(VOTERS),
       row,

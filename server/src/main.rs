@@ -136,7 +136,7 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>, wait: bool) -> Result<()> {
     let moment = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
     let start = if wait { 1_000_000 + moment % 1_000_000_000_000 } else { 500_000 };
     let (ask, answers): (&str, &[&str]) = if wait {
-        ("Who ate the last biscuit?", &["Me", "Not me", "I saw nothing"])
+        ("Did you eat the last biscuit?", &["Yes, it was me", "No", "I saw nothing"])
     } else {
         let answers = &["A phone wallet", "Easier ways to get NOID", "Better guides for builders", "More ways to use contracts"];
         ("What should Parano1d build next?", answers)
@@ -218,7 +218,9 @@ fn company(book: &Book, chain: &Pretend, voters: u8, pace: Duration) -> Result<(
             // any number will do, as long as it is another one each time
             let number = blake3::hash(&[i as u8, question as u8]).as_bytes()[..4].try_into().expect("4 bytes");
             let sequence = u32::from_le_bytes(number) >> 1;
-            let choice = Choice { question: question as u16, answer: (i % q.answers.len()) as u16, sequence };
+            // every other one agrees on the first answer, so that there is a winner
+            let answer = if i % 2 == 0 { 0 } else { 1 + i / 2 % (q.answers.len() - 1) };
+            let choice = Choice { question: question as u16, answer: answer as u16, sequence };
             book.cast(&Ballot::cast(&terms, card, &coin, &file.root, 0, choice)?.to_bytes())?;
         }
     }

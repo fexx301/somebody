@@ -91,7 +91,7 @@ try {
   await page.waitForSelector(".receipt.out", { timeout: 20000 });
   await pause(1500);
   await shot("posted");
-  expect("somebody voted", (await text("#beside h2")) === "Somebody voted.");
+  expect("somebody voted", (await text("#beside h2")) === "Somebody voted. Nobody knows who.");
   expect("the next step is on screen", await page.$eval("#beside .button", (e) => {
     const { top, bottom } = e.getBoundingClientRect();
     return top >= 0 && bottom <= innerHeight;

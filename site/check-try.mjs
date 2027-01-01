@@ -48,7 +48,7 @@ async function visitor(name) {
     await shot("front");
     await press("Try all of it with pretend coins");
     await page.waitForNavigation({ waitUntil: "networkidle0" });
-    await until("Who ate the last biscuit?");
+    await until("Did you eat the last biscuit?");
   };
   return { page, until, press, shot, enter };
 }
@@ -66,7 +66,7 @@ try {
   // Ben stands at the same door. She takes her time, and the doors wait, but she is the first to pay.
   const ben = await visitor("Ben");
   await ben.page.goto(ada.page.url(), { waitUntil: "networkidle0" });
-  await ben.until("Who ate the last biscuit?");
+  await ben.until("Did you eat the last biscuit?");
   await ada.press("No wallet? Use a pretend address");
   await ada.shot("address");
   await ada.press("Make my card");
@@ -80,7 +80,7 @@ try {
   await ben.shot("late");
   expect("no more cards, and the page doesn’t say otherwise", (await ben.page.$eval("#more .times li span", (e) => e.textContent)) === "over");
   await ben.press("Find a free hall");
-  await ben.until("Who ate the last biscuit?");
+  await ben.until("Did you eat the last biscuit?");
   expect("Ben finds another hall", /^\/try\/\d\/ballot\/$/.test(new URL(ben.page.url()).pathname) && !ben.page.url().includes(hers));
 
   await ada.until("Somebody voted.");
@@ -89,6 +89,7 @@ try {
   await ada.press("See the count");
   await ada.press("Count them yourself");
   await ada.page.waitForFunction(() => document.querySelector("#count-title").textContent === "10 votes. You counted them.", { timeout: 20000 });
+  expect("she reads that it is secret", (await ada.page.$eval("#secret", (e) => e.textContent)) === "5 said “Yes, it was me”. Nobody knows who.");
   expect("her own vote is in there", (await ada.page.$eval("#count-status", (e) => e.textContent)).includes("yours is in there"));
   await ada.page.waitForFunction(() => document.querySelector("#beside p").textContent === "Your coins are home.", { timeout: 30000 });
   const links = await ada.page.$$eval("#facts a", (all) => all.map((a) => new URL(a.href).pathname));
@@ -106,7 +107,7 @@ try {
     await ada.until("This rehearsal is over.");
     await ada.shot("over");
     await ada.press("Start again");
-    await ada.until("Who ate the last biscuit?");
+    await ada.until("Did you eat the last biscuit?");
     await ada.page.goto("about:blank");
     await ada.page.goto(address);
     await ada.until("This rehearsal is over.");
