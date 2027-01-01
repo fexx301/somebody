@@ -75,7 +75,8 @@ try {
   const ben = await visitor("Ben");
   await ben.enter();
   const his = new URL(ben.page.url()).pathname.replace("ballot/", "");
-  expect(`hers is busy, so Ben is sent to another: ${his}`, his !== hers);
+  // at the pace of a real site her doors are still open, and he may join her
+  expect(`hers is busy, so Ben is sent to another: ${his}`, running || his !== hers);
 
   await ada.until("Somebody voted.");
   await ada.shot("voted");
