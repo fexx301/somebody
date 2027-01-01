@@ -23,8 +23,8 @@ use tower_http::services::ServeDir;
 
 /// A ballot is 339 KB.
 const MOST_BYTES: usize = 400_000;
-/// Things one connection may send in a minute. Ten ballots and a new card fit easily.
-const MOST_PER_MINUTE: u32 = 30;
+/// Things one connection may send in a minute. The fullest paper and the largest card make 30 ballots.
+const MOST_PER_MINUTE: u32 = 60;
 /// Ballots waiting to be checked before new ones are asked to come back.
 const QUEUE: usize = 64;
 
@@ -74,7 +74,6 @@ pub fn router(app: Arc<App>, site: &std::path::Path) -> Router {
         .route("/api/results", get(results))
         .route("/api/ballots/{tag}", get(ballot))
         .route("/api/pretend/v1/blocks/{height}", get(pretend_block))
-        .route("/api/pretend/v1/blocks", get(pretend_tip))
         .merge(sending)
         .with_state(app)
         .fallback_service(ServeDir::new(site))
@@ -168,8 +167,13 @@ async fn cast(State(app): State<Arc<App>>, bytes: Bytes) -> Result<Response, Pro
     };
     let _turn = app.checking.acquire().await?;
     let book = app.book.clone();
-    tokio::task::spawn_blocking(move || book.cast(&bytes)).await??;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(match tokio::task::spawn_blocking(move || book.cast(&bytes)).await?? {
+        None => StatusCode::NO_CONTENT.into_response(),
+        Some(sequence) => {
+            let problem = "This card has already voted. To change a vote, send a newer one.";
+            (StatusCode::CONFLICT, Json(json!({ "problem": problem, "sequence": sequence }))).into_response()
+        }
+    })
 }
 
 async fn results(State(app): State<Arc<App>>) -> Result<Response, Problem> {
@@ -205,8 +209,4 @@ async fn pretend_block(State(app): State<Arc<App>>, Path(height): Path<u64>) -> 
         || not_yet("There is no such block."),
         |b| Json(json!({ "height": b.height, "hash": hex::encode(b.hash), "state_root": hex::encode(b.root) })).into_response(),
     ))
-}
-
-async fn pretend_tip(State(app): State<Arc<App>>) -> Result<Response, Problem> {
-    Ok(Json(json!([{ "height": app.book.status()?.tip }])).into_response())
 }

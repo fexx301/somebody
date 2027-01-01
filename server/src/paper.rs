@@ -5,9 +5,10 @@ use serde::{Deserialize, Serialize};
 
 /// How deep a block must be before we build on it. Parano1d calls 18 final.
 pub const FINAL: u64 = 18;
-/// Only the State of blocks whose number is a multiple of this may be voted from. Without the rule, whoever
-/// serves the cards could give each visitor a different block and recognise their ballot by it.
-pub const EVERY: u64 = 10;
+/// Everyone votes from the State of one block, where the doors close. A ballot shows which block it was made
+/// from, so with more of them it would show roughly when somebody voted. The one block is the first that the
+/// server manages to read out of this many, starting with `opens`.
+pub const DOORS: u64 = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,9 +18,9 @@ pub struct Text {
     pub title: String,
     pub questions: Vec<Question>,
     pub micronoid_per_ballot: u64,
-    /// Voting is from this block...
+    /// The doors close here: cards must be paid by this block. The box opens once it is final.
     pub opens: u64,
-    /// ...until this one.
+    /// The last block in which ballots are taken.
     pub closes: u64,
     /// From this block on, cards go home.
     pub ends: u64,
@@ -49,8 +50,8 @@ impl Paper {
         if text.somebody != 1 {
             return problem("This paper is from another version of Somebody.");
         }
-        if !fits(&text.title, 120) || asks.is_empty() || asks.len() > 20 {
-            return problem("A paper needs a title and 1 to 20 questions.");
+        if !fits(&text.title, 120) || asks.is_empty() || asks.len() > 3 {
+            return problem("A paper needs a title and 1 to 3 questions.");
         }
         if asks
             .iter()
@@ -58,8 +59,8 @@ impl Paper {
         {
             return problem("Each question needs 2 to 12 answers, none of them empty or very long.");
         }
-        if text.opens >= text.closes || text.closes + FINAL + EVERY > text.ends {
-            return problem("Voting must open, then close, and the last block voted from must be final before cards go home.");
+        if text.opens.saturating_add(DOORS + FINAL) >= text.closes || text.closes >= text.ends {
+            return problem("The doors close, then people vote, then cards go home. Voting needs at least 29 blocks.");
         }
         if text.micronoid_per_ballot == 0 || text.micronoid_per_ballot > 1_000_000_000_000 {
             return problem("A ballot must cost something, and not more than a million NOID.");
@@ -73,9 +74,9 @@ impl Paper {
         self.text.questions.get(question as usize).is_some_and(|q| (answer as usize) < q.answers.len())
     }
 
-    /// Whether the State after this block may be voted from.
+    /// Whether the State after this block may be the one that is voted from.
     pub fn counts(&self, height: u64) -> bool {
-        height.is_multiple_of(EVERY) && (self.text.opens..=self.text.closes).contains(&height)
+        (self.text.opens..self.text.opens + DOORS).contains(&height)
     }
 }
 
@@ -92,15 +93,15 @@ mod tests {
             micronoid_per_ballot: 10_000_000,
             opens: 1_000,
             closes: 2_000,
-            ends: 2_028,
+            ends: 2_001,
         };
         let read = |t: &Text| Paper::read(&serde_json::to_string(t).unwrap());
         let paper = read(&text).unwrap();
         assert!(paper.has(0, 1) && !paper.has(0, 2) && !paper.has(1, 0));
-        assert!(paper.counts(1_000) && paper.counts(2_000) && !paper.counts(1_005) && !paper.counts(990) && !paper.counts(2_010));
+        assert!(paper.counts(1_000) && paper.counts(1_009) && !paper.counts(999) && !paper.counts(1_010));
         let wrong: [fn(&mut Text); 8] = [
             |t| t.ends -= 1,
-            |t| t.opens = t.closes,
+            |t| t.opens = t.closes - DOORS - FINAL,
             |t| t.micronoid_per_ballot = 0,
             |t| t.questions.clear(),
             |t| t.questions[0].answers.truncate(1),

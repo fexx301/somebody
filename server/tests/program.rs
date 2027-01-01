@@ -104,7 +104,7 @@ fn a_ballot_over_http() {
         assert_eq!(program.ask("/api/ballots", Some(&ballot), false).0, 204);
         if i == 0 {
             let (code, why, _) = program.ask("/api/ballots", Some(&ballot), false);
-            assert!(code == 400 && String::from_utf8_lossy(&why).contains("already voted"));
+            assert!(code == 409 && String::from_utf8_lossy(&why).contains("\"sequence\":1"));
         }
     }
     assert_eq!(program.ask("/api/ballots", Some(&vec![0; 500_000]), false).0, 413);
@@ -125,6 +125,6 @@ fn a_ballot_over_http() {
     program.until("every card home", || program.get("/api/cards").as_array().unwrap().iter().all(|c| c["home_again"] == true));
 
     // one connection cannot flood the box
-    let codes: Vec<u16> = (0..40).map(|_| program.ask("/api/ballots", Some(b"x"), false).0).collect();
+    let codes: Vec<u16> = (0..70).map(|_| program.ask("/api/ballots", Some(b"x"), false).0).collect();
     assert!(codes.contains(&429));
 }

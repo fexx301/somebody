@@ -6,8 +6,11 @@ use somebody::{
     paper::{Paper, Question, Text},
     pretend::Pretend,
 };
-use somebody_proof::{state::Cards, Ballot, Card, Choice};
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use somebody_proof::{
+    state::{tree, Cards},
+    Ballot, Card, Choice, Coin,
+};
+use std::{path::PathBuf, sync::Arc};
 
 const NOID: u64 = 1_000_000;
 
@@ -28,7 +31,7 @@ impl Hall {
             micronoid_per_ballot: 10 * NOID,
             opens: 1_020,
             closes: 1_060,
-            ends: 1_090,
+            ends: 1_070,
         };
         let chain = Arc::new(Pretend::new(1_000));
         let paper = Paper::read(&serde_json::to_string(&text).unwrap()).unwrap();
@@ -80,15 +83,24 @@ fn a_whole_ballot() {
     hall.until(1_002);
     assert_eq!(book.status().unwrap().cards, 4);
 
-    // the block that counts is 1,020, and it can be used once it is final
+    // cards paid in the last block are in; the next one is too late
+    let last = hall.voter(6, 0);
+    hall.until(1_016);
+    assert!(book.register(&[1; 32], &[2; 32]).unwrap_err().0.contains("doors have closed"));
+    hall.until(1_019);
+    hall.chain.pay(last.address(&book.paper.terms), 10 * NOID);
+    hall.until(1_020);
+    hall.chain.pay(unpaid.address(&book.paper.terms), 10 * NOID);
+
+    // everyone votes from block 1,020, and the box opens once it is final
     hall.until(1_037);
     assert!(book.file().is_none());
     hall.until(1_038);
     assert_eq!(book.file().unwrap().height, 1_020);
 
-    let first = hall.ballot(&ada, 0, 0, 1).unwrap();
-    book.cast(&first).unwrap();
-    assert!(book.cast(&first).unwrap_err().0.contains("already voted"));
+    let first = hall.ballot(&ada, 0, 0, 7).unwrap();
+    assert_eq!(book.cast(&first).unwrap(), None);
+    assert_eq!(book.cast(&first).unwrap(), Some(7), "the box says how new its ballot is");
     book.cast(&hall.ballot(&ben, 0, 0, 1).unwrap()).unwrap();
     for nth in 0..3 {
         book.cast(&hall.ballot(&whale, nth, 2, 1).unwrap()).unwrap();
@@ -98,8 +110,8 @@ fn a_whole_ballot() {
     assert_eq!(hall.ballot(&unpaid, 0, 1, 1).unwrap_err(), "not in the file");
 
     // Ada changes her mind; her old ballot cannot be used to change it back
-    book.cast(&hall.ballot(&ada, 0, 1, 2).unwrap()).unwrap();
-    assert!(book.cast(&first).is_err());
+    assert_eq!(book.cast(&hall.ballot(&ada, 0, 1, 8).unwrap()).unwrap(), None);
+    assert_eq!(book.cast(&first).unwrap(), Some(8));
     // somebody else's hands on a ballot
     let mut altered = hall.ballot(&ben, 0, 0, 3).unwrap();
     altered[82] = 1;
@@ -108,59 +120,68 @@ fn a_whole_ballot() {
     assert!(book.cast(&altered).unwrap_err().0.contains("isn't on the paper"));
     assert!(book.cast(b"nonsense").is_err());
 
-    // a latecomer gets into a later file
-    let late = hall.voter(6, 10 * NOID);
-    hall.until(1_048);
-    assert_eq!(book.file().unwrap().height, 1_030);
-    assert_eq!(hall.ballot(&late, 0, 0, 1).unwrap_err(), "not in the file");
+    // the block never changes, however late somebody votes, so a ballot doesn't show when it was made
     hall.until(1_058);
-    book.cast(&hall.ballot(&late, 0, 0, 1).unwrap()).unwrap();
+    assert_eq!(book.file().unwrap().height, 1_020);
+    book.cast(&hall.ballot(&last, 0, 0, 1).unwrap()).unwrap();
+    // a ballot made from any other block is refused
+    let (root, coin) = {
+        let (_, entries) = hall.chain.state().unwrap();
+        let place = *entries.iter().find(|(_, e)| e.owner == unpaid.address(&book.paper.terms)).unwrap().0;
+        let (root, paths) = tree(&entries, &[place]);
+        let coin = Coin { amount: 10 * NOID, creation: (entries[&place].coin >> 64) as u64, place, path: paths[0] };
+        (root, coin)
+    };
+    let choice = Choice { question: 0, answer: 0, sequence: 1 };
+    let other = Ballot::cast(&book.paper.terms, &unpaid, &coin, &root, 0, choice).unwrap().to_bytes();
+    assert!(book.cast(&other).is_err());
 
     // nothing leaks out while voting is open
     assert!(book.results().unwrap().is_none() && book.ballot(&Ballot::from_bytes(&first).unwrap().tag).unwrap().is_none());
     let too_late = hall.ballot(&ben, 0, 2, 9).unwrap();
     hall.until(1_061);
     assert_eq!(book.cast(&too_late).unwrap_err().0, "Voting has closed.");
-    assert!(book.register(&[1; 32], &[2; 32]).is_err());
 
     let results = book.results().unwrap().unwrap();
     assert_eq!(results.counts, [[2, 1, 3]]);
     let tags: Vec<&String> = results.ballots.iter().map(|b| &b.tag).collect();
     assert!(tags.is_sorted(), "the order must not say who came first");
 
-    // anyone can count again, from the published ballots and the State roots they find elsewhere
+    // anyone can count again, from the published ballots and a State root they find elsewhere
     let ballots: Vec<Vec<u8>> =
         tags.iter().map(|t| book.ballot(&hex::decode(t).unwrap().try_into().unwrap()).unwrap().unwrap()).collect();
     let node: &dyn Node = &*hall.chain;
-    let roots: BTreeMap<u64, [u8; 32]> = (1_000..=1_061).map(|h| (h, node.block(h).unwrap().unwrap().root)).collect();
-    assert_eq!(recount(&book.paper, &roots, &ballots), (results.counts, vec![]));
+    let root = node.block(results.block).unwrap().unwrap().root;
+    let again = |ballots: &[Vec<u8>]| recount(&book.paper, results.block, root, ballots).unwrap();
+    assert_eq!(again(&ballots), (results.counts.clone(), vec![]));
     // adding a copy, an old version and a forgery changes nothing
     let stuffed = [ballots.clone(), vec![ballots[0].clone(), first.clone(), altered]].concat();
-    let (counts, left_out) = recount(&book.paper, &roots, &stuffed);
+    let (counts, left_out) = again(&stuffed);
     assert_eq!((counts, left_out.len()), (vec![vec![2, 1, 3]], 1));
-    // and ballots from a block that does not count are left out
-    let wrong: BTreeMap<u64, [u8; 32]> = roots.iter().map(|(h, r)| (h + 1, *r)).collect();
-    assert_eq!(recount(&book.paper, &wrong, &ballots).0, [[0, 0, 0]]);
+    // and ballots from any other block are left out
+    assert_eq!(again(&[ballots.clone(), vec![other]].concat()).1.len(), 1);
+    assert_eq!(recount(&book.paper, 1_021, node.block(1_021).unwrap().unwrap().root, &ballots).unwrap().0, [[0, 0, 0]]);
+    assert!(recount(&book.paper, 1_030, root, &ballots).is_err());
 
-    // the coins: nothing moves before block 1,090, then everything goes home
-    hall.until(1_088);
+    // the coins: nothing moves before block 1,070, then everything goes home, even what came too late
+    hall.until(1_068);
     let held = node.held(&ada.address(&book.paper.terms)).unwrap().unwrap();
     let early = node.send_home(&book.paper.terms, &ada.public_seat(), &ada.home, &held);
     assert!(early.unwrap_err().0.contains("Policy"));
-    hall.until(1_089);
+    hall.until(1_069);
     assert_eq!(book.send_home(100).unwrap(), 0);
-    hall.until(1_090);
+    hall.until(1_070);
     assert_eq!(book.send_home(2).unwrap(), 2);
-    assert_eq!(book.send_home(100).unwrap(), 3);
+    assert_eq!(book.send_home(100).unwrap(), 4);
     assert_eq!(book.send_home(100).unwrap(), 0, "never twice while one is on its way");
-    hall.until(1_091);
-    for (voter, paid) in [(&ada, 10 * NOID), (&ben, 10 * NOID), (&whale, 30 * NOID), (&short, 10 * NOID - 1), (&late, 10 * NOID)]
-    {
+    hall.until(1_071);
+    let all = [&ada, &ben, &whale, &short, &last, &unpaid];
+    for (voter, paid) in all.iter().zip([10 * NOID, 10 * NOID, 30 * NOID, 10 * NOID - 1, 10 * NOID, 10 * NOID]) {
         assert_eq!(node.held(&voter.home).unwrap().unwrap().amount, paid - 5_800);
     }
     assert!(book.cards().unwrap().iter().all(|c| c.home_again));
     // the count still works after every card is gone
-    assert_eq!(recount(&book.paper, &roots, &ballots).0, [[2, 1, 3]]);
+    assert_eq!(again(&ballots).0, [[2, 1, 3]]);
 }
 
 /// The challenge we make in public: take our whole database, and say who voted for what.
@@ -216,10 +237,10 @@ fn a_block_that_was_replaced_is_never_voted_from() {
     let ada = hall.voter(1, 10 * NOID);
     hall.until(1_025);
     hall.chain.reorganise(8);
-    hall.until(1_047);
-    assert!(hall.book.file().is_none(), "block 1,020 was replaced");
-    hall.until(1_048);
-    assert_eq!(hall.book.file().unwrap().height, 1_030);
+    hall.until(1_043);
+    assert!(hall.book.file().is_none(), "blocks 1,020 to 1,025 were replaced");
+    hall.until(1_044);
+    assert_eq!(hall.book.file().unwrap().height, 1_026);
     hall.book.cast(&hall.ballot(&ada, 0, 0, 1).unwrap()).unwrap();
 }
 

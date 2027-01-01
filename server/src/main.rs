@@ -10,7 +10,7 @@ use somebody::{
     web::{router, App},
     Problem, Result,
 };
-use std::{collections::BTreeMap, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
+use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
 
 const HELP: &str = "\
 somebody: a secret ballot for NOID holders
@@ -26,7 +26,7 @@ somebody: a secret ballot for NOID holders
       Checks a ballot paper and prints its hash.
 
   somebody recount SITE [--explorer URL]
-      Downloads every ballot and counts again on this computer. Block roots come from the explorer, not from the site.
+      Downloads every ballot and counts again on this computer. The State root comes from the explorer, not from the site.
 
   somebody home SITE --node URL
       Sends every finished card home from your own node, whose wallet must hold the published key. Anyone may do
@@ -124,9 +124,9 @@ fn rehearse(option: &dyn Fn(&str) -> Option<String>) -> Result<()> {
                 .into(),
         }],
         micronoid_per_ballot: 10_000_000,
-        opens: start + 30,
-        closes: start + 110,
-        ends: start + 140,
+        opens: start + 40,
+        closes: start + 120,
+        ends: start + 130,
     };
     let chain = Arc::new(Pretend::new(start));
     let miner = chain.clone();
@@ -154,21 +154,17 @@ fn count_again(site: &str, explorer: &str) -> Result<()> {
     let paper = Paper::read(status["paper"].as_str().unwrap_or(""))?;
     println!("{}\nPaper {}", paper.text.title, hex::encode(paper.terms.hash));
     let results: serde_json::Value = get(&format!("{site}/api/results"))?;
-    let mut roots = BTreeMap::new();
-    for block in results["blocks"].as_array().into_iter().flatten() {
-        let height = block[0].as_u64().unwrap_or(0);
-        let found: serde_json::Value = get(&format!("{explorer}/v1/blocks/{height}"))?;
-        let mut root = [0; 32];
-        hex::decode_to_slice(found["state_root"].as_str().unwrap_or(""), &mut root)?;
-        roots.insert(height, root);
-    }
-    println!("{} block(s) looked up at {explorer}", roots.len());
+    let height = results["block"].as_u64().unwrap_or(0);
+    let found: serde_json::Value = get(&format!("{explorer}/v1/blocks/{height}"))?;
+    let mut root = [0; 32];
+    hex::decode_to_slice(found["state_root"].as_str().unwrap_or(""), &mut root)?;
+    println!("Block {height} looked up at {explorer}");
     let mut ballots = vec![];
     for b in results["ballots"].as_array().into_iter().flatten() {
         let url = format!("{site}/api/ballots/{}", b["tag"].as_str().unwrap_or(""));
         ballots.push(ureq::get(&url).call()?.body_mut().read_to_vec()?);
     }
-    let (counts, left_out) = recount(&paper, &roots, &ballots);
+    let (counts, left_out) = recount(&paper, height, root, &ballots)?;
     left_out.iter().for_each(|why| println!("Left out: {why}"));
     for (question, votes) in paper.text.questions.iter().zip(&counts) {
         println!("\n{}", question.ask);

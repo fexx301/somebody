@@ -123,7 +123,7 @@ impl dyn Node + '_ {
         }))
     }
 
-    /// The largest coin at an address. A card counts one coin only.
+    /// The largest coin at an address, leaving out tokens' records. A card counts one coin only.
     pub fn held(&self, owner: &[u8; 32]) -> Result<Option<Held>> {
         let coins = self.call("getSlotsByOwner", json!([address::show(owner)]))?;
         let mut best: Option<Held> = None;
@@ -133,7 +133,7 @@ impl dyn Node + '_ {
                 amount: number(&c["value"])?,
                 creation: number(&c["creation_id"])?,
             };
-            if best.is_none_or(|b| coin.amount > b.amount) {
+            if coin.creation >> 62 & 1 == 0 && best.is_none_or(|b| coin.amount > b.amount) {
                 best = Some(coin);
             }
         }
@@ -219,10 +219,13 @@ mod tests {
                 start.elapsed(),
                 file.to_bytes().len() / 1000
             );
+            // our own view of a coin against the node's; some of these are tokens, and count for neither
             for place in places.iter().step_by(40) {
-                let owner = entries[place].owner;
-                let coin = file.find(&owner).expect("in the file");
-                assert!(node.held(&owner).unwrap().is_some_and(|h| h.amount >= coin.amount));
+                let (owner, held) = (entries[place].owner, node.held(&entries[place].owner).unwrap());
+                match file.find(&owner) {
+                    Some(coin) => assert!(held.is_some_and(|h| h.amount >= coin.amount)),
+                    None => assert!(entries[place].micronoid().is_none()),
+                }
             }
             std::thread::sleep(std::time::Duration::from_secs(9));
         }

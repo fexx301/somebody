@@ -18,10 +18,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// A card that nobody has paid for is forgotten after this many blocks, about a day.
-const FORGET: u64 = 2_880;
-/// At most this many unpaid cards at a time.
+/// At most this many unpaid cards.
 const UNPAID: u64 = 20_000;
+/// The last new card is this many blocks before the doors close. A payment that started later could miss them.
+const LAST_CARD: u64 = 4;
 
 pub struct Book {
     pub paper: Paper,
@@ -74,7 +74,7 @@ pub struct Status {
     pub seconds_per_block: f64,
     pub cards: u64,
     pub ballots: u64,
-    /// Number and State root of the block that may be voted from now.
+    /// Number and State root of the block that everyone votes from, once it is final.
     pub file: Option<(u64, String)>,
 }
 
@@ -83,8 +83,8 @@ pub struct Results {
     /// For each question, the votes for each answer.
     pub counts: Vec<Vec<u64>>,
     pub ballots: Vec<Counted>,
-    /// The blocks that ballots were made from: number, hash, State root.
-    pub blocks: Vec<(u64, String, String)>,
+    /// The number of the block that every ballot was made from.
+    pub block: u64,
 }
 
 #[derive(Serialize)]
@@ -102,7 +102,7 @@ impl Book {
         db.execute_batch(
             "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;
              CREATE TABLE IF NOT EXISTS paper (hash BLOB PRIMARY KEY, json TEXT NOT NULL) WITHOUT ROWID;
-             CREATE TABLE IF NOT EXISTS cards (address BLOB PRIMARY KEY, home BLOB NOT NULL, seat BLOB NOT NULL, asked INTEGER NOT NULL,
+             CREATE TABLE IF NOT EXISTS cards (address BLOB PRIMARY KEY, home BLOB NOT NULL, seat BLOB NOT NULL,
                 micronoid INTEGER NOT NULL DEFAULT 0, paid INTEGER, home_again INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS files (height INTEGER PRIMARY KEY, block BLOB NOT NULL, root BLOB NOT NULL, bytes BLOB NOT NULL,
                 final INTEGER NOT NULL DEFAULT 0);
@@ -120,9 +120,8 @@ impl Book {
     /// Writes down a new card. Returns its address, which the voter's own browser has already worked out, and
     /// its terms as the node writes them.
     pub fn register(&self, home: &[u8; 32], seat: &[u8; 32]) -> Result<([u8; 32], String)> {
-        let tip = self.now.lock().unwrap().tip;
-        if tip >= self.paper.text.closes {
-            return problem("Voting has closed, so a new card could not vote.");
+        if self.now.lock().unwrap().tip + LAST_CARD >= self.paper.text.opens {
+            return problem("The doors have closed. A new card would come too late to vote.");
         }
         let card = card_address(&self.paper.terms, seat, home);
         if *home == card {
@@ -132,12 +131,9 @@ impl Book {
         let db = self.db.lock().unwrap();
         let unpaid: u64 = db.query_row("SELECT COUNT(*) FROM cards WHERE paid IS NULL", [], |r| r.get(0))?;
         if unpaid >= UNPAID {
-            return problem("Too many unpaid cards are waiting. Please try again in a few minutes.");
+            return problem("Too many unpaid cards are waiting. Please try again later.");
         }
-        db.execute(
-            "INSERT OR IGNORE INTO cards (address, home, seat, asked) VALUES (?1, ?2, ?3, ?4)",
-            params![card, home, seat, tip],
-        )?;
+        db.execute("INSERT OR IGNORE INTO cards (address, home, seat) VALUES (?1, ?2, ?3)", params![card, home, seat])?;
         Ok((card, terms))
     }
 
@@ -148,16 +144,14 @@ impl Book {
             return Ok(());
         }
         self.look_for_payments(tip)?;
-        // A new file as soon as a counting block arrives, kept back until that block is final.
-        let paid: BTreeSet<[u8; 32]> =
-            self.cards_where("paid IS NOT NULL AND home_again = 0")?.into_iter().map(|c| c.0).collect();
-        if !paid.is_empty() {
-            if let Some(cards) = self.node.cards(&self.paper, &paid)? {
-                self.db.lock().unwrap().execute(
-                    "INSERT OR REPLACE INTO files (height, block, root, bytes) VALUES (?1, ?2, ?3, ?4)",
-                    params![cards.height, cards.block, cards.root, cards.to_bytes()],
-                )?;
-            }
+        // The State can only be read while its block is the newest, so we take it at each block that may count,
+        // and keep the files back until their blocks are final.
+        let cards: BTreeSet<[u8; 32]> = self.cards_where("home_again = 0")?.into_iter().map(|c| c.0).collect();
+        if let Some(cards) = self.node.cards(&self.paper, &cards)? {
+            self.db.lock().unwrap().execute(
+                "INSERT OR REPLACE INTO files (height, block, root, bytes) VALUES (?1, ?2, ?3, ?4)",
+                params![cards.height, cards.block, cards.root, cards.to_bytes()],
+            )?;
         }
         self.settle_files(tip)?;
         let block = self.node.block(tip)?.ok_or_else(|| Problem("The node does not know its newest block.".into()))?;
@@ -177,14 +171,19 @@ impl Book {
     }
 
     fn look_for_payments(&self, tip: u64) -> Result<()> {
+        // a card counts one coin only, its largest
+        let mut largest: HashMap<[u8; 32], u64> = HashMap::new();
+        for entry in self.node.state()?.1.values() {
+            let most = largest.entry(entry.owner).or_default();
+            *most = entry.micronoid().unwrap_or(0).max(*most);
+        }
         for (card, _, _, paid) in self.cards_where("home_again = 0")? {
-            let held = self.node.held(&card)?;
             let db = self.db.lock().unwrap();
-            match held {
-                Some(coin) => {
+            match largest.get(&card).filter(|amount| **amount > 0) {
+                Some(amount) => {
                     db.execute(
                         "UPDATE cards SET micronoid = ?2, paid = COALESCE(paid, ?3) WHERE address = ?1",
-                        params![card, coin.amount, tip],
+                        params![card, amount, tip],
                     )?;
                 }
                 None if paid && tip >= self.paper.text.ends => {
@@ -192,12 +191,11 @@ impl Book {
                 }
                 // a payment that a reorganisation undid
                 None if paid => {
-                    db.execute("UPDATE cards SET micronoid = 0, paid = NULL, asked = ?2 WHERE address = ?1", params![card, tip])?;
+                    db.execute("UPDATE cards SET micronoid = 0, paid = NULL WHERE address = ?1", params![card])?;
                 }
                 None => {}
             }
         }
-        self.db.lock().unwrap().execute("DELETE FROM cards WHERE paid IS NULL AND asked + ?1 < ?2", params![FORGET, tip])?;
         Ok(())
     }
 
@@ -215,15 +213,15 @@ impl Book {
                 if kept { "UPDATE files SET final = 1 WHERE height = ?1" } else { "DELETE FROM files WHERE height = ?1" };
             self.db.lock().unwrap().execute(change, [height])?;
         }
-        let newest = self
+        let first = self
             .db
             .lock()
             .unwrap()
-            .query_row("SELECT height, block, root, bytes FROM files WHERE final = 1 ORDER BY height DESC LIMIT 1", [], |r| {
+            .query_row("SELECT height, block, root, bytes FROM files WHERE final = 1 ORDER BY height LIMIT 1", [], |r| {
                 Ok(File { height: r.get(0)?, block: r.get(1)?, root: r.get(2)?, bytes: Arc::new(r.get(3)?) })
             })
             .optional()?;
-        self.now.lock().unwrap().file = newest;
+        self.now.lock().unwrap().file = first;
         Ok(())
     }
 
@@ -239,8 +237,9 @@ impl Book {
         self.now.lock().unwrap().file.clone()
     }
 
-    /// Checks a ballot and puts it in the box. A newer one from the same card replaces it.
-    pub fn cast(&self, bytes: &[u8]) -> Result<()> {
+    /// Checks a ballot and puts it in the box. A newer one from the same card replaces it. If the box already
+    /// holds one that is as new, nothing changes and that one's sequence number comes back.
+    pub fn cast(&self, bytes: &[u8]) -> Result<Option<u32>> {
         let tip = self.now.lock().unwrap().tip;
         if tip > self.paper.text.closes {
             return problem("Voting has closed.");
@@ -250,25 +249,19 @@ impl Book {
         if !self.paper.has(choice.question, choice.answer) {
             return problem("That answer isn't on the paper.");
         }
-        let known: bool = self.db.lock().unwrap().query_row(
-            "SELECT EXISTS (SELECT 1 FROM files WHERE final = 1 AND root = ?1)",
-            [ballot.root],
-            |r| r.get(0),
-        )?;
-        if !known {
-            return problem("This ballot was made from a block that doesn't count.");
-        }
-        ballot.check(&self.paper.terms, &[ballot.root])?;
-        let changed = self.db.lock().unwrap().execute(
+        let Some(file) = self.file() else { return problem("The box isn't open yet.") };
+        ballot.check(&self.paper.terms, &[file.root])?;
+        let db = self.db.lock().unwrap();
+        let changed = db.execute(
             "INSERT INTO ballots VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (tag) DO UPDATE SET
              answer = excluded.answer, sequence = excluded.sequence, root = excluded.root, bytes = excluded.bytes
              WHERE excluded.sequence > ballots.sequence",
             params![ballot.tag, choice.question, choice.answer, choice.sequence, ballot.root, bytes],
         )?;
         if changed == 0 {
-            return problem("This card has already voted. To change a vote, send a newer one.");
+            return Ok(Some(db.query_row("SELECT sequence FROM ballots WHERE tag = ?1", [ballot.tag], |r| r.get(0))?));
         }
-        Ok(())
+        Ok(None)
     }
 
     pub fn status(&self) -> Result<Status> {
@@ -331,11 +324,8 @@ impl Book {
         for b in &ballots {
             counts[b.question as usize][b.answer as usize] += 1;
         }
-        let mut q = db.prepare("SELECT height, block, root FROM files WHERE root IN (SELECT root FROM ballots)")?;
-        let blocks = q
-            .query_map([], |r| Ok((r.get(0)?, hex::encode(r.get::<_, [u8; 32]>(1)?), hex::encode(r.get::<_, [u8; 32]>(2)?))))?
-            .collect::<std::result::Result<_, _>>()?;
-        Ok(Some(Results { counts, ballots, blocks }))
+        let block = self.now.lock().unwrap().file.as_ref().map_or(0, |f| f.height);
+        Ok(Some(Results { counts, ballots, block }))
     }
 
     /// One whole ballot, once voting has closed.
@@ -370,15 +360,18 @@ impl Book {
     }
 }
 
-/// Counts ballots that came from someone else, trusting nothing but the paper and the State roots of blocks
-/// that the caller looked up elsewhere. Returns the votes for each answer, and why others were left out.
-pub fn recount(paper: &Paper, roots: &BTreeMap<u64, [u8; 32]>, ballots: &[Vec<u8>]) -> (Vec<Vec<u64>>, Vec<String>) {
-    let good: Vec<[u8; 32]> = roots.iter().filter(|(height, _)| paper.counts(**height)).map(|(_, root)| *root).collect();
+/// Counts ballots that came from someone else, trusting nothing but the paper and the State root of the one
+/// block they must all come from, which the caller looked up elsewhere. Returns the votes for each answer, and
+/// why others were left out.
+pub fn recount(paper: &Paper, height: u64, root: [u8; 32], ballots: &[Vec<u8>]) -> Result<(Vec<Vec<u64>>, Vec<String>)> {
+    if !paper.counts(height) {
+        return problem(format!("Block {height} is not where the doors closed."));
+    }
     let mut newest: BTreeMap<[u8; 32], (u32, u16, u16)> = BTreeMap::new();
     let mut left_out = vec![];
     for (i, bytes) in ballots.iter().enumerate() {
         let checked = Ballot::from_bytes(bytes).map_err(Problem::from).and_then(|b| {
-            b.check(&paper.terms, &good)?;
+            b.check(&paper.terms, &[root])?;
             if paper.has(b.choice.question, b.choice.answer) {
                 Ok(b)
             } else {
@@ -400,5 +393,5 @@ pub fn recount(paper: &Paper, roots: &BTreeMap<u64, [u8; 32]>, ballots: &[Vec<u8
     for (_, question, answer) in newest.values() {
         counts[*question as usize][*answer as usize] += 1;
     }
-    (counts, left_out)
+    Ok((counts, left_out))
 }
