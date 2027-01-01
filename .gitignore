@@ -1,0 +1,12 @@
+target/
+node_modules/
+dist/
+.DS_Store
+.env*
+# secrets and private runs never belong here
+seat.bin
+*.key
+*.seat
+*.sqlite*
+node-data/
+private/

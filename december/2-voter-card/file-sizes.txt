@@ -1,0 +1,4 @@
+  mainnet block 425502: 85293 live records + 1000 test cards
+  100 cards: 29 KB for everyone to download
+  300 cards: 69 KB for everyone to download
+  1000 cards: 171 KB for everyone to download

@@ -1,0 +1,16 @@
+[package]
+name = "bouncer"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["cdylib", "rlib"]
+[dependencies]
+noid_core = { path = "../round2/p1d/noid_core" }
+noid_poseidon2b = { path = "../round2/p1d/noid_poseidon2b" }
+blake3 = { version = "1", default-features = false, features = ["pure"] }
+getrandom = { version = "0.2", features = ["custom"] }
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+[workspace]

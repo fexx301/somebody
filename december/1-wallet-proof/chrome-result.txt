@@ -1,0 +1,7 @@
+HeadlessChrome/159.0.0.0 cores 14
+mul agrees 1
+proof 1085440 bytes in 0.69 s
+proof 1085440 bytes in 0.66 s
+proof 1085440 bytes in 0.66 s
+honest accepted, forgeries refused: true (3.91 s)
+rebuild State from 85000 coins: 1621700 hash calls in 51.29 s

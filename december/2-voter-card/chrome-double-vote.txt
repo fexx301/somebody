@@ -1,0 +1,4 @@
+10 NOID card, ballot 1: accepted
+10 NOID card, ballot 2: refused
+100 NOID card, ballots 1 to 10: accepted accepted accepted accepted accepted accepted accepted accepted accepted accepted
+100 NOID card, ballot 11: refused

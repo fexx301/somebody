@@ -1,0 +1,10 @@
+load 2 ms
+find my card among 1000 and make a ballot: 339 KB in 1.14 s
+find my card among 1000 and make a ballot: 339 KB in 1.08 s
+find my card among 1000 and make a ballot: 339 KB in 1.07 s
+find my card among 1000 and make a ballot: 339 KB in 1.07 s
+ballot accepted: true in 0.84 s
+same ballot with the choice changed: refused
+second ballot from a 10 NOID card: MADE (BAD)
+someone without a card: refused
+memory 87 MB

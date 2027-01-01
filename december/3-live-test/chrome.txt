@@ -1,0 +1,6 @@
+ballot from the real locked coin: 339 KB in 0.78 s
+ballot from the real locked coin: 339 KB in 0.74 s
+ballot from the real locked coin: 339 KB in 0.74 s
+accepted: true in 0.58 s
+choice changed afterwards: refused
+second vote from the same coin: refused

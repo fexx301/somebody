@@ -1,0 +1,9 @@
+wallet with 250 NOID: LET IN  (1.85 s)
+wallet with 250 NOID: LET IN  (1.82 s)
+wallet with 250 NOID: LET IN  (1.82 s)
+wallet with 60 + 60 NOID: refused: no qualifying coin in this vote  (0.00 s)
+coin moved here after the snapshot: refused: no qualifying coin in this vote  (0.00 s)
+server edits the last hash in the file: refused: file does not match the block  (0.02 s)
+server changes the block it points to: refused: file does not match the block  (0.02 s)
+server quietly changes the entry rule: refused: proof failed  (0.16 s)
+memory 74 MB

@@ -1,0 +1,32 @@
+whole_story.log:  PASS V1 browser and chain agree on every card address, e.g. o1wzfawwmr5hfp9ewu...
+whole_story.log:  PASS V2 four cards opened with ordinary payments
+whole_story.log:  REFUSED  V3 published key moves the coin early: MalformedIntent("contract: Policy")
+whole_story.log:  REFUSED  V3 payer pulls it back early: MalformedIntent("contract: Policy")
+whole_story.log:  REFUSED  V3 one block early: MalformedIntent("contract: Policy")
+whole_story.log:  one ballot: 22896 gates, 339 KB, made in 282.764209ms on one thread
+whole_story.log:  checked in 144.609292ms
+whole_story.log:  PASS V4 1 + 1 + 10 ballots accepted, all the same size; the 100 NOID card split 7 and 3
+whole_story.log:  REFUSED  V4 eleventh ballot from 100 NOID: wiring sum
+whole_story.log:  REFUSED  V4 second ballot from 10 NOID: wiring sum
+whole_story.log:  REFUSED  V4 any ballot from 9.99 NOID: wiring sum
+whole_story.log:  PASS V5 voting again gives the same tag, so it can only replace
+whole_story.log:  REFUSED  V5 a made-up second tag: wiring sum
+whole_story.log:  REFUSED  V6 copied ballot with another choice: wiring sum
+whole_story.log:  REFUSED  V6 copied ballot with another question: wiring sum
+whole_story.log:  REFUSED  V6 copied ballot with another tag: wiring sum
+whole_story.log:  REFUSED  V6 copied ballot with another State: wiring sum
+whole_story.log:  REFUSED  V6 copied ballot with another book: wiring sum
+whole_story.log:  REFUSED  V6 copied ballot with another end block: wiring sum
+whole_story.log:  PASS V6 224 single-bit edits all over the proof, every one refused
+whole_story.log:  REFUSED  V7 card that ends early, so the coin could vote again: wiring sum
+whole_story.log:  REFUSED  V7 card that opened by the thief's own key: wiring sum
+whole_story.log:  REFUSED  V7 card that can be closed before the end: wiring sum
+whole_story.log:  REFUSED  V7 card that belongs to another book: wiring sum
+whole_story.log:  REFUSED  V7 plain unlocked coin: wiring sum
+whole_story.log:  REFUSED  V8 stranger sends Ada's coin to himself: MalformedIntent("contract: Recipient")
+whole_story.log:  PASS V8 all four coins went home by the published key, 5800 microNOID each
+whole_story.log:  PASS V9 recount after every card is gone: {1: 8, 2: 1, 3: 3}
+whole_story.log:  PASS V10 cards and ballots have no 16-byte value in common
+whole_story.log:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 54.02s
+public_lock_can_be_read.log:  1935 real addresses x 74 projects tried in 2.58141275s: 25 of 25 simulated official-style votes identified; Somebody cards identified: 0
+public_lock_can_be_read.log:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 2.59s

@@ -1,0 +1,7 @@
+  PASS block 425502: 85293 live records, root equals the header
+  75810 NOID coins, 3562 addresses, 13751503 NOID
+     1 NOID: hold enough 2072, one big coin 1935, shut out 137 (7%) | with 2 coins 1988, 4 coins 2017, 8 coins 2048 | 42666 coins, file 6.30 MB
+    10 NOID: hold enough 1356, one big coin 1215, shut out 141 (10%) | with 2 coins 1264, 4 coins 1296, 8 coins 1336 | 24063 coins, file 4.11 MB
+    50 NOID: hold enough 955, one big coin 737, shut out 218 (23%) | with 2 coins 795, 4 coins 863, 8 coins 915 | 5619 coins, file 1.35 MB
+   100 NOID: hold enough 841, one big coin 649, shut out 192 (23%) | with 2 coins 686, 4 coins 735, 8 coins 783 | 4098 coins, file 1.03 MB
+  1000 NOID: hold enough 483, one big coin 367, shut out 116 (24%) | with 2 coins 401, 4 coins 419, 8 coins 433 | 1071 coins, file 0.34 MB

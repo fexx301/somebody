@@ -1,0 +1,20 @@
+[package]
+name = "card"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["cdylib", "rlib"]
+[dependencies]
+noid_core = { path = "../../mine/src/noid_core" }
+noid_poseidon2b = { path = "../../mine/src/noid_poseidon2b" }
+blake3 = { version = "1", default-features = false, features = ["pure"] }
+getrandom = { version = "0.2", features = ["custom"] }
+[dev-dependencies]
+noid_chain = { path = "../../mine/src/noid_chain" }
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+[profile.test]
+opt-level = 3
+[workspace]

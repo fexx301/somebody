@@ -1,0 +1,10 @@
+<!doctype html><body><pre id=o></pre><script>
+const o=document.getElementById('o'),log=x=>o.textContent+=x+"\n";
+try{let x;const raw=Uint8Array.from(atob("BASE64_OF_bouncer.wasm"),c=>c.charCodeAt(0));
+const env={host_random:(p,n)=>{for(let i=0;i<n;i+=65536)crypto.getRandomValues(new Uint8Array(x.memory.buffer,p+i,Math.min(65536,n-i)))}};
+x=new WebAssembly.Instance(new WebAssembly.Module(raw),{env}).exports;const T=f=>{const t=performance.now(),r=f();return[r,((performance.now()-t)/1000).toFixed(2)]};
+log(navigator.userAgent.match(/Chrome\S*|Headless\S*/g)+" cores "+navigator.hardwareConcurrency);
+log("mul agrees "+x.w_mulcheck());for(let i=0;i<3;i++){const[r,t]=T(()=>x.w_prove());log("proof "+r+" bytes in "+t+" s")}
+{const[r,t]=T(()=>x.w_selftest());log("honest accepted, forgeries refused: "+(r===1)+" ("+t+" s)")}
+{const[r,t]=T(()=>x.w_rebuild(85000));log("rebuild State from 85000 coins: "+r+" hash calls in "+t+" s")}
+}catch(e){log("ERROR "+e)}</script>
