@@ -82,7 +82,7 @@ On January 1 we went through it as an attacker would. **Twelve of our attacks wo
 |---|---|---|
 | December 30 | One card, from payment to return. Our last experiment before the hackathon | |
 | January 1 | A whole ballot with one real card, voted in a browser. Three separate counts agreed, and the coin came home | [446,440](https://api.noidium.com/v1/blocks/446440) to [447,217](https://api.noidium.com/v1/blocks/447217) |
-| January 1 | The same on this site, with the card and the vote made on an iPhone. Nobody touched the server from start to finish | paid in [447,707](https://api.noidium.com/v1/blocks/447707), voted from [447,807](https://api.noidium.com/v1/blocks/447807), home in [448,200](https://api.noidium.com/v1/blocks/448200): 0.9942 of 1 NOID, and the network kept the rest |
+| January 1 | The same on this site, with the card and the vote made on an iPhone. Nobody touched the server from start to finish. **[Open the box and count it yourself](https://somebodyvoted.duckdns.org/b/cc49de/ballot/)** | paid in [447,707](https://api.noidium.com/v1/blocks/447707), voted from [447,807](https://api.noidium.com/v1/blocks/447807), home in [448,200](https://api.noidium.com/v1/blocks/448200): 0.9942 of 1 NOID, and the network kept the rest |
 
 ## For judges
 
@@ -115,11 +115,13 @@ VOTERS=200 cargo test --release -p somebody --test crowd -- --ignored --nocaptur
 
 On our own server, with two processors, 50 votes in the same second were all in after 13 seconds. Nobody had to try again, and the page itself always answered within 21 milliseconds.
 
-**Count a real ballot again on your own computer.** The program checks every proof against a public explorer, not against our server:
+**Count a real ballot again on your own computer.** This is the one from our iPhone. The program checks every proof against a public explorer, not against our server:
 
 ```sh
-./target/release/somebody recount "https://the-ballot-site/ballot/#1a2b3c4d5e6f7a8b"
+./target/release/somebody recount "https://somebodyvoted.duckdns.org/b/cc49de/ballot/#7fd0d52a0d21dbd6"
 ```
+
+It had one card, ours, so that vote was never a secret.
 
 [Run a ballot of your own, send cards home without us, or take over from a server that is lost](docs/RUN.md).
 
