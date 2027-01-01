@@ -3,8 +3,10 @@ import { cheats } from "./cheats";
 import { openBox, othersVote } from "./count";
 import { $ } from "./dom";
 import { hall } from "./doors";
+import { enter } from "./enter";
 import { LAST_CARD, type PaperText, status } from "./server";
 
+enter();
 hall($("#doors"), $("#title"));
 booth($("#stage"), $("#beside"), openBox);
 cheats($("#cheats"));

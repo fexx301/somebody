@@ -27,7 +27,13 @@ try {
     await pause(500);
   };
 
-  await page.goto(server.resolvedUrls.local[0], { waitUntil: "networkidle0" });
+  // the door at the entrance: there at first, gone by itself, and only once in a visit
+  const entering = () => page.evaluate(() => document.documentElement.classList.contains("entering"));
+  await page.goto(server.resolvedUrls.local[0], { waitUntil: "domcontentloaded" });
+  expect("a door at the entrance", await entering());
+  await page.waitForFunction(() => !document.documentElement.classList.contains("entering"), { timeout: 4000 });
+  await page.reload({ waitUntil: "networkidle0" });
+  expect("and only the first time", !(await entering()));
   await page.waitForSelector(".doors .door.open");
   await pause(950);
   await shot("hall");

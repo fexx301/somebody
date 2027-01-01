@@ -1438,6 +1438,113 @@ h2[tabindex]:focus {
   color: var(--pillar);
 }
 
+/* The door at the entrance: closed, then our logo with its light while the page loads, then open. */
+.threshold {
+  display: none;
+}
+
+.entering .threshold {
+  --h: min(38vh, 300px);
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.leaf {
+  position: absolute;
+  inset-block: 0;
+  width: calc(50% + 1px);
+  background: var(--room);
+  transition: transform 0.85s var(--swing);
+}
+
+.leaf.left {
+  left: 0;
+}
+
+.leaf.right {
+  right: 0;
+}
+
+.leaf::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: calc(var(--h) * 0.288);
+  height: var(--h);
+  margin-top: calc(var(--h) / -2);
+  background: var(--pillar);
+  animation: 0.5s var(--swing) 0.1s both;
+}
+
+.leaf.left::after {
+  right: 0;
+  border-radius: 50% 0 0 50% / 14.4% 0 0 14.4%;
+  animation-name: ajar-left;
+}
+
+.leaf.right::after {
+  left: 0;
+  border-radius: 0 50% 50% 0 / 0 14.4% 14.4% 0;
+  animation-name: ajar-right;
+}
+
+@keyframes ajar-left {
+  to {
+    transform: translate(calc(var(--h) * -0.099), calc(var(--h) * -0.045));
+  }
+}
+
+@keyframes ajar-right {
+  to {
+    transform: translate(calc(var(--h) * 0.099), calc(var(--h) * 0.045));
+  }
+}
+
+.gleam {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--h) * 0.064);
+  height: calc(var(--h) * 0.618);
+  margin: calc(var(--h) * -0.309) 0 0 calc(var(--h) * -0.032);
+  background: var(--light);
+  transition:
+    opacity 0.4s,
+    scale 0.55s var(--out);
+  animation:
+    gleam 0.4s var(--out) 0.32s both,
+    wait 1.1s ease-in-out 1.1s infinite alternate;
+}
+
+@keyframes gleam {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes wait {
+  to {
+    filter: brightness(0.55);
+  }
+}
+
+.entering.open .leaf.left {
+  transform: translateX(-100%);
+}
+
+.entering.open .leaf.right {
+  transform: translateX(100%);
+}
+
+.entering.open .gleam {
+  scale: 1 5;
+  opacity: 0;
+}
+
 /* Stays in sight for as long as the coins are pretend. */
 .pretend {
   position: fixed;

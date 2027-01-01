@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get update -q
-apt-get install -qy caddy rustup clang libclang-dev pkg-config curl sqlite3
+apt-get install -qy caddy rsync rustup clang libclang-dev pkg-config curl sqlite3
 id somebody &>/dev/null || useradd --system --home-dir /var/lib/somebody --create-home somebody
 id builder &>/dev/null || useradd --system --home-dir /var/lib/builder --create-home builder
 install -d -o somebody -g somebody -m 750 /var/lib/somebody /var/lib/somebody/node
@@ -30,18 +30,21 @@ if [ ! -x /opt/parano1d/parano1d ]; then
 fi
 cat > /etc/somebody/node.toml <<'T'
 [network]
+listen = "127.0.0.1:9600"
 seeds = []
 public_addresses = []
 [storage]
 backend = "mdbx"
+path = "/var/lib/somebody/node"
 [rpc]
 listen = "127.0.0.1:9601"
 [mining]
 enabled = false
+miner_address = ""
 T
 
 # our own program, built by a user that can do nothing else here
-rsync -a --delete --exclude target --exclude node_modules ./ /var/lib/builder/src/ 2>/dev/null || { rm -rf /var/lib/builder/src; cp -r . /var/lib/builder/src; }
+rsync -a --delete --exclude target --exclude node_modules ./ /var/lib/builder/src/
 chown -R builder: /var/lib/builder
 (cd /var/lib/builder/src && runuser -u builder -- env HOME=/var/lib/builder sh -c 'rustup default stable >/dev/null 2>&1; RUSTFLAGS="-C target-cpu=native" cargo build --release --locked -p somebody')
 install -m 755 /var/lib/builder/src/target/release/somebody /usr/local/bin/somebody.new && mv /usr/local/bin/somebody.new /usr/local/bin/somebody

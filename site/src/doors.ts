@@ -1,5 +1,6 @@
 // Every voter is the same door.
 import { calm, make } from "./dom";
+import { entering } from "./enter";
 
 const SHRUGS = ["Maybe.", "Could be.", "Who knows.", "Not saying.", "It might be.", "Possibly."];
 let shrugs = 0;
@@ -81,5 +82,5 @@ export function hall(row: HTMLElement, title: HTMLElement) {
     }
     setTimeout(vote, 3100 + Math.random() * 900);
   };
-  setTimeout(vote, 350);
+  setTimeout(vote, entering() ? 1500 : 350);
 }

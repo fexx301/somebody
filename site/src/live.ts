@@ -5,6 +5,7 @@
 // ask the server says which card is ours.
 import { $, make, wait } from "./dom";
 import { crowd } from "./doors";
+import { enter } from "./enter";
 import { mark } from "./mark";
 import { bigDoor, fold, paper as sheet } from "./paper";
 import { hex, pool, tagOf, unhex } from "./pool";
@@ -687,4 +688,5 @@ async function begin() {
   next();
 }
 
+enter();
 begin().catch((error) => say("There’s no ballot open right now.", error.message, row(button("Try a practice vote", () => (location.href = "/#practice")))));
