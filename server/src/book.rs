@@ -11,15 +11,15 @@ use crate::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
-use somebody_proof::{card_address, Ballot};
+use somebody_proof::{card_address, Ballot, MAX_FEE_MICRONOID};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
     sync::{Arc, Mutex},
 };
 
-/// At most this many unpaid cards.
-const UNPAID: u64 = 20_000;
+/// At most this many unpaid cards. High, because whoever fills it up keeps new voters out.
+const UNPAID: u64 = 200_000;
 /// The last new card is this many blocks before the doors close. A payment that started later could miss them.
 const LAST_CARD: u64 = 4;
 
@@ -179,7 +179,8 @@ impl Book {
         }
         for (card, _, _, paid) in self.cards_where("home_again = 0")? {
             let db = self.db.lock().unwrap();
-            match largest.get(&card).filter(|amount| **amount > 0) {
+            // less than a return can cost is dust: anyone can send it, and it can't come home
+            match largest.get(&card).filter(|amount| **amount > MAX_FEE_MICRONOID) {
                 Some(amount) => {
                     db.execute(
                         "UPDATE cards SET micronoid = ?2, paid = COALESCE(paid, ?3) WHERE address = ?1",

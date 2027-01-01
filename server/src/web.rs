@@ -16,7 +16,7 @@ use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tokio::sync::Semaphore;
 use tower_http::services::ServeDir;
@@ -33,30 +33,29 @@ pub struct App {
     pub pretend: Option<Arc<Pretend>>,
     checking: Semaphore,
     waiting: Semaphore,
-    /// Who sent how much in this minute. Kept in memory and wiped every minute.
-    recent: Mutex<(Instant, HashMap<IpAddr, u32>)>,
+    /// Who sent how much in this minute, in memory only.
+    recent: Mutex<HashMap<IpAddr, u32>>,
 }
 
 impl App {
     pub fn new(book: Arc<Book>, pretend: Option<Arc<Pretend>>) -> Self {
         let processors = std::thread::available_parallelism().map_or(2, |n| n.get());
-        App {
-            book,
-            pretend,
-            checking: Semaphore::new(processors),
-            waiting: Semaphore::new(QUEUE),
-            recent: Mutex::new((Instant::now(), HashMap::new())),
-        }
+        App { book, pretend, checking: Semaphore::new(processors), waiting: Semaphore::new(QUEUE), recent: Mutex::default() }
     }
 
     fn too_many(&self, from: IpAddr) -> bool {
         let mut recent = self.recent.lock().unwrap();
-        if recent.0.elapsed() > Duration::from_secs(60) {
-            *recent = (Instant::now(), HashMap::new());
-        }
-        let sent = recent.1.entry(from).or_insert(0);
+        let sent = recent.entry(from).or_insert(0);
         *sent += 1;
         *sent > MOST_PER_MINUTE
+    }
+
+    /// Forgets every network address, once a minute.
+    pub async fn forget(self: Arc<Self>) {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            *self.recent.lock().unwrap() = HashMap::new();
+        }
     }
 }
 

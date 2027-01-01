@@ -180,6 +180,10 @@ fn a_whole_ballot() {
         assert_eq!(node.held(&voter.home).unwrap().unwrap().amount, paid - 5_800);
     }
     assert!(book.cards().unwrap().iter().all(|c| c.home_again));
+    // dust that a stranger sends to a card doesn't bring it back
+    hall.chain.pay(ada.address(&book.paper.terms), 20_000);
+    hall.until(1_072);
+    assert!(book.cards().unwrap().iter().all(|c| c.home_again));
     // the count still works after every card is gone
     assert_eq!(again(&ballots).0, [[2, 1, 3]]);
 }
@@ -250,6 +254,10 @@ fn small_print() {
     let card = hall.voter(1, 0);
     // asking twice changes nothing
     assert_eq!(hall.book.register(&card.home, &card.public_seat()).unwrap().0, card.address(&hall.book.paper.terms));
+    // dust is not a payment
+    hall.chain.pay(card.address(&hall.book.paper.terms), 20_000);
+    hall.until(1_002);
+    assert!(hall.book.cards().unwrap().is_empty());
     // starting again with the same folder carries on; another paper in the same folder is refused
     let again = Book::open(hall.book.paper.clone(), hall.chain.clone(), &hall.folder.join("ballot.sqlite")).unwrap();
     again.look().unwrap();

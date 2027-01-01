@@ -104,7 +104,9 @@ fn serve(
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = tokio::net::TcpListener::bind(listen).await?;
         println!("http://{}", listener.local_addr()?);
-        let app = router(Arc::new(App::new(book, pretend)), &site);
+        let app = Arc::new(App::new(book, pretend));
+        tokio::spawn(app.clone().forget());
+        let app = router(app, &site);
         let stop = async { _ = tokio::signal::ctrl_c().await };
         axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(stop).await?;
         Ok(())
