@@ -15,6 +15,7 @@ Only the experiments in [`december/`](december/README.md). There was no product,
 | Folder | What it does |
 |---|---|
 | [`proof/`](proof/src) | Makes and checks ballots. [How it works](docs/PROOF.md) |
+| [`paper/`](paper/src/lib.rs) | The ballot paper and its rules, the same for everyone |
 | [`browser/`](browser/src/lib.rs) | The same code for browsers, and a whole practice ballot |
 | [`server/`](server/src) | Runs a live ballot next to a Parano1d node, recounts one, and sends cards home |
 | [`site/`](site/src) | The website. Every vote, count and cheat on the practice page is real; only its coins are pretend |
@@ -78,7 +79,7 @@ A ballot paper is a small file. Its hash is the ballot's name, so nothing in it 
 }
 ```
 
-`opens` is where the doors close. Cards must be paid by that block, new ones are handed out until four blocks before it, and once it is final the box opens. `closes` is the last block for votes, and from `ends` on the coins go home. With fewer cards than `crowd`, a page asks its voter again before it posts a vote that was chosen earlier.
+`opens` is where the doors close. Cards must be paid by that block, new ones are handed out until about two minutes before it, and once it is final the box opens. `closes` is the last block for votes, and from `ends` on the coins go home. With fewer cards than `crowd`, a page asks its voter again before it posts a vote that was chosen earlier.
 
 ```sh
 somebody paper ballot.json          # checks the paper and prints its name
@@ -86,12 +87,12 @@ somebody serve --paper ballot.json --folder data --site site/dist \
   --node http://127.0.0.1:9601 --node-data ~/.parano1d/data --send-home
 ```
 
-Put a web server with HTTPS in front of it, **with its access log switched off.** Ours keeps no log of visitors, no times of votes and no network addresses. Limits per visitor are held in memory for a minute. The server must be running at some point in the 18 minutes after the doors close, because a node can show that block's State no longer than that.
+Put a web server with HTTPS in front of it, **with its access log switched off.** Ours keeps no log of visitors, no times of votes and no network addresses. Limits per visitor are held in memory for a minute. The server must be running at some point in the 36 blocks after the doors close, usually 18 minutes, because a node can show that block's State no longer than that.
 
 ## What it does not promise
 
 - Taking part is visible. Your choice is not.
-- It counts coins, not people: one vote for each 10 NOID on a card (or whatever the paper says), rounded down, and ten at most.
+- It counts coins, not people: one vote for each 10 NOID on a card (or whatever the paper says), rounded down, and ten at most. Only the largest payment to a card counts.
 - A small crowd gives less cover, and so does a card much bigger than the rest.
 - Whoever runs the server sees the count early, and sees connections. To be hidden from them too, save your card and vote on another connection.
 - The proof design is new and has had no outside review.

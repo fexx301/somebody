@@ -38,8 +38,8 @@ A ballot is 339 KB. On an M4 Pro it takes 0.17 s to make and 0.11 s to check; in
 
 - **Columns.** A cheat must have all 160 opened columns land where its lie does not show. That is at most a 0.5625 share of them: (16,384 + 2,048) / 2 of 16,384. So about 2^-133. This share is not in the Ligero paper, whose own bound would only give about 2^-80. It rests on the newer result in the next line.
 - **Random questions.** The weakest step is the test that all rows are close to polynomials, whose known error is the number of points over the size of the field: 2^14 / 2^128 = 2^-114 ([Ben-Sasson and others, 2020](https://eprint.iacr.org/2020/654)).
-- **The masks of the last two answers are never tested for being polynomials.** They don't have to be. They are fixed before the questions are known, so at most one false answer can fit them, and a random question hits it with a chance of 2^-128.
-- **No interaction.** The questions come from a hash, so a cheat can try again, and a try costs only about a dozen hashes, not a whole proof. The chance per try is the sum above: **about 2^114 tries.** A large quantum computer could search in roughly 2^57 steps. A voter would have to finish before the box closes. Whoever runs the server would have until the ballots are published.
+- **The masks of the last two answers are never tested for being polynomials.** They don't have to be. They are fixed before the questions are known, so at most one false answer can fit them, and a random question hits it with a chance of 2^-128. Counting the columns that hide something else as well, this adds less than 2^-115.
+- **No interaction.** The questions come from a hash, so a cheat can try again, and a try costs only about a dozen hashes, not a whole proof. The chance per try is the sum above, so it takes **about 2^114 tries.** A large quantum computer could search in roughly 2^57 steps. (Finding two columns with the same hash instead would take it about 2^85.) A voter would have to finish before the box closes. Whoever runs the server would have until the ballots are published.
 
 ## Why it says nothing else
 
@@ -57,10 +57,10 @@ Nothing is encrypted, so there is no one key that opens everybody's ballots, now
 | It shows | So we made sure that |
 |---|---|
 | Which block it was made from | Everyone votes from one block, and the paper names it. Otherwise a ballot would show roughly when it was cast, and "I just voted" would give an answer away. A server could also give one visitor another block and recognise them by it. A ballot from any other block is not counted. |
-| Its sequence number | Each ballot has a number of its own. It starts anywhere and goes up by one when the vote is changed. So numbers don't show whose vote was changed, or which ballots belong to one card. |
+| Its sequence number | Each ballot has a number of its own. It starts at random and goes up by one when the vote is changed. So numbers don't show whose vote was changed, or which ballots belong to one card. |
 | Its tag and answer | Ballots are published only after the vote, in order of tag. |
 
-A lying server could also pretend that the crowd is bigger than it is. So each voter's browser works out every listed card from its seat and return address, and looks for it in that block's State. The number on the screen is the number it found. If a voter's own card is missing from that list, the page never votes with it again. Otherwise a server could leave cards off on purpose and watch who comes back.
+A lying server could also pretend that the crowd is bigger than it is. So each voter's browser works out every listed card from its seat and return address, and looks for it in that block's State. The number on the screen is the number it found. If a voter's own card is missing from that list, or held too little, the page never votes with it again, and says not to try elsewhere. Otherwise a server could leave cards out on purpose and watch who comes back.
 
 ## What we attacked, and what broke
 
@@ -76,9 +76,10 @@ On 1 January we went through all of it as an attacker would, twice.
 | Tell which ballots belong to one card | **It worked.** They shared one number, which could give a large card away. Now each has its own |
 | Recognise one visitor by the block they were given | **It worked**, with ten blocks to choose from. Now the paper names one |
 | Find out which card a visitor holds by leaving it off the list | **It worked.** Now the page refuses to go on |
-| Find a vote that was changed on the server's disk | **It worked.** The database kept it in a side file for a while. Now it is wiped at once |
+| Find a vote that was changed on the server's disk | **It worked.** The database kept it in a side file for a while. Now that file is emptied at once, or with the next block if somebody is reading it just then |
 | Show voters a crowd that isn't there | **It worked.** The page believed the server. Now the browser counts for itself |
 | Publish a wrong box: a vote twice, one sent for another, none at all, other totals | **Some of it got past our own recount.** Now each is a test that must fail |
+| Show the browser a paper that our server would refuse | **It worked.** The page had its own, looser rules. Now both use the same code |
 | Stop a card from voting or coming home, with a token record or dust | **It worked.** Both are ignored now |
 | Match a card and a vote by connection | **It works for whoever runs the server.** A voter can avoid it by using another connection |
 
