@@ -44,6 +44,14 @@ pub struct Paper {
     pub unit: u64,
 }
 
+impl Paper {
+    /// Whether ballots can be made and checked for this paper at all.
+    pub fn check(&self) -> Result<(), Error> {
+        let fits = self.unit != 0 && self.unit.checked_mul(MAX_BALLOTS as u64).is_some();
+        fits.then_some(()).ok_or(Error::BadPaper)
+    }
+}
+
 /// What a voter keeps. The seat is secret and controls a vote, never money. Losing it loses the vote; the
 /// coins still go home.
 #[derive(Clone)]
@@ -157,7 +165,7 @@ impl Ballot {
     /// Makes ballot number `nth` (from 0) of a card. `root` is the State root in the block header that `coin`
     /// was read from.
     pub fn cast(paper: &Paper, card: &Card, coin: &Coin, root: &[u8; 32], nth: u8, choice: Choice) -> Result<Self, Error> {
-        check_paper(paper)?;
+        paper.check()?;
         if nth as usize >= MAX_BALLOTS || coin.amount < (nth as u64 + 1) * paper.unit {
             return Err(Error::NotEnoughNoid);
         }
@@ -177,12 +185,12 @@ impl Ballot {
 
     /// Whether this ballot may be counted. `roots` are the State roots the counter accepts.
     ///
-    /// **They must come from final blocks before `paper.ends`.** From that block on, cards can be sent home
-    /// and the same coins could be locked and counted again.
+    /// **Look them up yourself, and accept one for a whole ballot.** A coin sits in one card in each State, so with
+    /// one State it votes once. With several, a ballot would also show roughly when it was made.
     ///
     /// This looks at one ballot. The counter must also keep only one ballot for each tag.
     pub fn check(&self, paper: &Paper, roots: &[[u8; 32]]) -> Result<(), Error> {
-        check_paper(paper)?;
+        paper.check()?;
         if !roots.contains(&self.root) {
             return Err(Error::UnknownState);
         }
@@ -211,6 +219,7 @@ impl Ballot {
 
     #[cfg(any(test, feature = "cheats"))]
     fn force(paper: &Paper, root: &[u8; 32], tag: [u8; 32], choice: Choice, witness: &Witness) -> Result<Self, Error> {
+        paper.check()?;
         let context = context(paper, choice.question);
         let circuit = circuit::ballot(&Chain::new(), paper, root, &tag, &context, witness);
         let proof = argument::prove(&argument::fill(circuit), &statement(paper, root, &tag, &choice))?;
@@ -263,15 +272,6 @@ fn witness(card: &Card, coin: &Coin, nth: u8) -> Witness {
 }
 
 const MAGIC: &[u8; 16] = b"somebody ballot1";
-
-fn check_paper(paper: &Paper) -> Result<(), Error> {
-    let fits = paper.unit != 0 && paper.unit.checked_mul(MAX_BALLOTS as u64).is_some();
-    if fits {
-        Ok(())
-    } else {
-        Err(Error::BadPaper)
-    }
-}
 
 /// What a tag is for: this paper and this question. The last four bits are left free for the ballot number.
 fn context(paper: &Paper, question: u16) -> [u8; 32] {

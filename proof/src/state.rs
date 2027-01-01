@@ -129,15 +129,22 @@ impl Cards {
             return None;
         }
         let (height, block, root) = (u64::from_le_bytes(take(from)?), take(from)?, take(from)?);
+        // places come in order, once each, and lie inside the State, so that a file can be written in one way only
+        fn place<T>(from: &mut &[u8], so_far: &BTreeMap<u32, T>, bits: usize) -> Option<u32> {
+            let place = u32::from_le_bytes(take(from)?);
+            let after = so_far.last_key_value().is_none_or(|(last, _)| *last < place);
+            (after && place >> bits == 0).then_some(place)
+        }
         let mut entries = BTreeMap::new();
         for _ in 0..u32::from_le_bytes(take(from)?) {
-            let place = u32::from_le_bytes(take(from)?);
+            let place = place(from, &entries, DEPTH)?;
             entries.insert(place, Entry { coin: u128::from_le_bytes(take(from)?), owner: take(from)? });
         }
         let mut neighbours = vec![BTreeMap::new(); DEPTH];
-        for level in &mut neighbours {
+        for (depth, level) in neighbours.iter_mut().enumerate() {
             for _ in 0..u32::from_le_bytes(take(from)?) {
-                level.insert(u32::from_le_bytes(take(from)?), take(from)?);
+                let place = place(from, level, DEPTH - depth)?;
+                level.insert(place, take(from)?);
             }
         }
         from.is_empty().then_some(Cards { height, block, root, entries, neighbours })
@@ -213,6 +220,11 @@ mod tests {
         let mut huge = file.clone();
         huge[88..92].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(Cards::from_bytes(&huge).is_none());
+        // the same card twice, and a place outside the State
+        let (mut twice, mut outside) = (file.clone(), file.clone());
+        twice.copy_within(92..96, 92 + 52);
+        outside[95] = 1;
+        assert!(Cards::from_bytes(&twice).is_none() && Cards::from_bytes(&outside).is_none());
         let mut damaged = file.clone();
         *damaged.last_mut().unwrap() ^= 1;
         let damaged = Cards::from_bytes(&damaged).unwrap();

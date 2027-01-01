@@ -1,8 +1,9 @@
 //! A zero-knowledge argument that a circuit's hidden values follow all its rules.
 //!
 //! This is Ligero (Ames, Hazay, Ishai, Venkitasubramaniam, 2017) over GF(2^128), made non-interactive with
-//! BLAKE3. It uses hashing and polynomials only: no trusted setup, and nothing a quantum computer is known to
-//! break. docs/PROOF.md explains each step and what has not been reviewed.
+//! BLAKE3. It uses hashing and polynomials only: no trusted setup, and no problem that a quantum computer is
+//! known to solve outright. Quantum search still speeds up guessing. docs/PROOF.md has the numbers, explains
+//! each step, and says what has not been reviewed.
 //!
 //! The hidden values are cut into rows. Each row, plus some random cells, is read as the values of one
 //! polynomial, and the prover commits to that polynomial's values at many other points. It then answers three
@@ -482,12 +483,12 @@ mod tests {
         }
     }
 
-    /// Zero knowledge, by doing it. Whoever may choose the questions first can make a ballot's answers and
+    /// Zero knowledge, by example. Whoever may choose the questions first can make a ballot's answers and
     /// opened points without any card: random numbers, except where the checks themselves fix them. Here the
-    /// State and the tag belong to nobody, and everything but the commitment passes.
+    /// State and the tag belong to nobody, and everything but the hashes passes.
     ///
-    /// In a real ballot the same numbers are spread in exactly the same way: the masks make the answers
-    /// random, and the test above shows it for the opened points. So they say nothing that these don't.
+    /// This shows one such ballot. Why real ones are spread in exactly the same way is an argument, not a test:
+    /// see docs/PROOF.md.
     #[test]
     fn anyone_can_fake_what_is_opened() {
         let paper = Paper { hash: [1; 32], ends: 450_000, unit: 10_000_000 };
