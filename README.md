@@ -45,7 +45,7 @@ flowchart LR
   W([Your wallet]) -- "10 NOID" --> C["Voter card<br/>a Parano1d contract"]
   C -- "after the vote" --> H([Home again])
   C -. "proof: one of these cards is mine" .-> V["Your vote"]
-  V --> B["Ballot box"] --> R["A count that anyone can check"]
+  V --> R["A count that<br/>anyone can check"]
 ```
 
 | A secret ballot needs | Parano1d gives it | Without that |
