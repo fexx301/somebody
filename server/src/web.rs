@@ -73,6 +73,7 @@ pub fn router(app: Arc<App>, site: &std::path::Path) -> Router {
         .route("/api/results", get(results))
         .route("/api/ballots/{tag}", get(ballot))
         .route("/api/pretend/v1/blocks/{height}", get(pretend_block))
+        .route("/api/pretend/voters", get(pretend_voters))
         .merge(sending)
         .with_state(app)
         .fallback_service(ServeDir::new(site))
@@ -194,6 +195,16 @@ async fn ballot(State(app): State<Arc<App>>, Path(tag): Path<String>) -> Result<
 struct Pay {
     address: String,
     micronoid: u64,
+}
+
+/// Rehearsals only, and only after the vote: which of our own voters cast which ballot. What a visitor did isn't in
+/// there, because we don't know it.
+async fn pretend_voters(State(app): State<Arc<App>>) -> Result<Response, Problem> {
+    let Some(chain) = app.pretend.as_ref().filter(|_| matches!(app.book.results(), Ok(Some(_)))) else {
+        return Ok(not_yet("There is nothing to tell."));
+    };
+    let voters = chain.ours().into_iter().map(|(card, tag)| json!({ "card": address::show(&card), "tag": hex::encode(tag) }));
+    Ok(Json(voters.collect::<Vec<_>>()).into_response())
 }
 
 /// Rehearsals only: pays a card with pretend coins.

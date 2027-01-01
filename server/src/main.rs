@@ -231,7 +231,9 @@ fn company(book: &Book, chain: &Pretend, voters: u8, pace: Duration) -> Result<(
             // every other one agrees on the first answer, so that there is a winner
             let answer = if i % 2 == 0 { 0 } else { 1 + i / 2 % (q.answers.len() - 1) };
             let choice = Choice { question: question as u16, answer: answer as u16, sequence };
-            book.cast(&Ballot::cast(&terms, card, &coin, &file.root, 0, choice)?.to_bytes())?;
+            let ballot = Ballot::cast(&terms, card, &coin, &file.root, 0, choice)?;
+            book.cast(&ballot.to_bytes())?;
+            chain.tell(card.address(&terms), ballot.tag);
         }
     }
     Ok(())

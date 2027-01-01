@@ -27,6 +27,8 @@ struct World {
     pace: f64,
     /// Somebody from outside has paid.
     visited: bool,
+    /// Our own voters' cards and the tags of their votes.
+    ours: Vec<([u8; 32], [u8; 32])>,
 }
 
 enum Change {
@@ -48,6 +50,7 @@ impl Pretend {
             began: now(),
             pace,
             visited: false,
+            ours: vec![],
         };
         for i in 0..60u64 {
             world.add(*blake3::hash(&i.to_le_bytes()).as_bytes(), 1_000_000 * (i + 1));
@@ -69,6 +72,15 @@ impl Pretend {
     /// The time from one block to the next.
     pub fn block(&self) -> Duration {
         Duration::from_secs_f64(self.0.lock().unwrap().pace)
+    }
+
+    /// Notes what one of our own voters did, to show later what a public vote would have given away.
+    pub fn tell(&self, card: [u8; 32], tag: [u8; 32]) {
+        self.0.lock().unwrap().ours.push((card, tag));
+    }
+
+    pub fn ours(&self) -> Vec<([u8; 32], [u8; 32])> {
+        self.0.lock().unwrap().ours.clone()
     }
 
     pub fn visited(&self) -> bool {
